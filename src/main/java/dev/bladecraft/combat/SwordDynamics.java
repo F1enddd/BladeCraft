@@ -59,14 +59,14 @@ public final class SwordDynamics {
         }
     }
 
-    private static Vec3 softJointTarget(Vec3 target) {
+    static Vec3 softJointTarget(Vec3 target) {
         return new Vec3(
                 clamp(target.x(), JOINT_MIN.x() + JOINT_MARGIN, JOINT_MAX.x() - JOINT_MARGIN),
                 clamp(target.y(), JOINT_MIN.y() + JOINT_MARGIN, JOINT_MAX.y() - JOINT_MARGIN),
                 clamp(target.z(), JOINT_MIN.z() + JOINT_MARGIN, JOINT_MAX.z() - JOINT_MARGIN));
     }
 
-    private static Vec3 softAngleTarget(Vec3 target) {
+    static Vec3 softAngleTarget(Vec3 target) {
         return new Vec3(clamp(target.x(), ANGLE_MIN.x() + ANGLE_MARGIN, ANGLE_MAX.x() - ANGLE_MARGIN),
                 clamp(target.y(), ANGLE_MIN.y() + ANGLE_MARGIN, ANGLE_MAX.y() - ANGLE_MARGIN),
                 clamp(target.z(), ANGLE_MIN.z() + ANGLE_MARGIN, ANGLE_MAX.z() - ANGLE_MARGIN));

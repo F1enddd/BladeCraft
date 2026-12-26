@@ -15,13 +15,14 @@ import net.minecraft.world.item.SwordItem;
 /** Polls captured mouse motion and advances the local weapon simulation. */
 public final class CombatInput {
     private static CombatInput active;
-    private final SwordDynamics dynamics = new SwordDynamics();
+    private final WeaponController weaponController = new WeaponController();
+    private final SwordDynamics dynamics = weaponController.dynamics();
     private final CombatEngine combatEngine = new CombatEngine();
     private final BladeMode bladeMode = new BladeMode();
     private final Minecraft client;
-    private Vec3 target = new Vec3(.35, -.25, .55);
-    private Vec3 targetRotation = new Vec3(-.2, 0, .1);
-    private double mouseDeltaX, mouseDeltaY;
+    private final AttackInputState input = new AttackInputState();
+    private final BladeAnimationController animation = new BladeAnimationController();
+    private volatile boolean available;
     private int cooldown;
     private CombatEngine.Assessment lastAssessment = new CombatEngine.Assessment(0, CombatEngine.Severity.MINOR, false);
     private Vec3 previousHandle;
@@ -44,44 +45,65 @@ public final class CombatInput {
 
     public static void onMouseMove(double x, double y) {
         if (active == null || !active.dynamics.isControlled()) return;
-        active.mouseDeltaX = Math.max(-40, Math.min(40, active.mouseDeltaX + x));
-        active.mouseDeltaY = Math.max(-40, Math.min(40, active.mouseDeltaY + y));
+        active.input.move(active.client.options.keyAttack.isDown(), active.canControl(), x, y);
     }
 
     public static SwordDynamics current() { return active == null ? null : active.dynamics; }
     public static boolean isSwordControlled() { return active != null && active.dynamics.isControlled(); }
 
+    private boolean canControl() {
+        return client.player != null && client.level != null && client.hasSingleplayerServer()
+                && client.player.isAlive() && !client.player.isSpectator() && !client.player.isUsingItem()
+                && client.player.getMainHandItem().getItem() instanceof SwordItem
+                && client.isWindowActive() && client.mouseHandler.isMouseGrabbed()
+                && client.screen == null && client.getOverlay() == null;
+    }
+
+    public static boolean ownsAttack(boolean activation) {
+        return active != null && BladeAnimationController.ownsAttack(active.canControl(), activation, active.bladeMode.phase());
+    }
+
+    public static void loseFocus() {
+        if (active == null) return;
+        active.input.loseFocus(active.client.options.keyAttack.isDown());
+        active.suspend();
+    }
+
+    private void suspend() {
+        available = false;
+        weaponController.acceptInput(false, false, 0, 0);
+        animation.reset(dynamics.grip());
+        previousHandle = previousTip = null;
+    }
+
     private void tick(Minecraft ignored) {
-        while (gripKey.consumeClick()) dynamics.setGrip(dynamics.grip() == Grip.ONE_HANDED ? Grip.TWO_HANDED : Grip.ONE_HANDED);
+        available = canControl();
+        AttackInputState.Sample sample = input.collect(client.options.keyAttack.isDown(), available);
+        if (!available) {
+            suspend();
+            if (client.level == null || client.player == null || !client.player.isAlive()) {
+                bladeMode.leaveWorld();
+                cooldown = 0;
+            }
+            while (gripKey.consumeClick()) { /* discard out-of-context shortcuts */ }
+            while (bladeKey.consumeClick()) { /* discard out-of-context shortcuts */ }
+            return;
+        }
+        while (gripKey.consumeClick()) weaponController.setGrip(dynamics.grip() == Grip.ONE_HANDED ? Grip.TWO_HANDED : Grip.ONE_HANDED);
         while (bladeKey.consumeClick()) {
             if (bladeMode.phase() == BladeMode.Phase.READY) bladeMode.begin();
             else if (bladeMode.phase() == BladeMode.Phase.PLANNING) bladeMode.finish();
         }
         bladeMode.tick();
-        if (client.player == null || client.level == null) {
-            dynamics.setControlled(false);
-            mouseDeltaX = mouseDeltaY = 0;
-            previousHandle = null;
-            previousTip = null;
-            return;
-        }
-        boolean sword = client.player.getMainHandItem().getItem() instanceof SwordItem;
-        dynamics.setControlled(client.options.keyAttack.isDown() && sword);
-        if (dynamics.isControlled()) {
-            double dx = mouseDeltaX, dy = mouseDeltaY;
-            mouseDeltaX = mouseDeltaY = 0;
-            target = target.add(new Vec3(dx * .018, -dy * .018, 0)).clampLength(1.45);
-            targetRotation = targetRotation.add(new Vec3(-dy * .035, dx * .035, dx * .018));
-        } else {
-            mouseDeltaX = mouseDeltaY = 0;
-        }
+        weaponController.acceptInput(sample.held(), true, sample.dx(), sample.dy());
         if (bladeMode.phase() == BladeMode.Phase.EXECUTING) {
             BladeMode.Pose pose = bladeMode.next();
-            if (pose != null) { target = pose.position(); targetRotation = pose.rotation(); dynamics.setControlled(true); }
+            if (pose != null) weaponController.drive(pose);
         } else if (bladeMode.phase() == BladeMode.Phase.PLANNING) {
             bladeMode.record(new BladeMode.Pose(dynamics.position(), dynamics.rotation()));
         }
-        dynamics.step(target, targetRotation, 1.0 / 20.0);
+        weaponController.step(1.0 / 20.0);
+        animation.advance(dynamics.isControlled(), dynamics.grip());
         if (cooldown > 0) cooldown--;
         detectContacts();
     }
@@ -160,7 +182,7 @@ public final class CombatInput {
     public SwordDynamics dynamics() { return dynamics; }
     public BladeMode bladeMode() { return bladeMode; }
     public static BladeMode.Phase currentBladeMode() {
-        return active == null ? BladeMode.Phase.READY : active.bladeMode.phase();
+        return active == null || !active.available ? BladeMode.Phase.READY : active.bladeMode.phase();
     }
     public static CombatEngine.Assessment lastAssessment() {
         return active == null ? new CombatEngine.Assessment(0, CombatEngine.Severity.MINOR, false) : active.lastAssessment;

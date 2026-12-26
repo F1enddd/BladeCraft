@@ -17,6 +17,11 @@ public final class BladeMode {
 
     public Phase phase() { return phase; }
     public List<Pose> path() { return List.copyOf(path); }
+    public void leaveWorld() {
+        path.clear();
+        playback = recoveryTicks = 0;
+        phase = Phase.READY;
+    }
     public void begin() {
         if (phase != Phase.READY) return;
         path.clear(); playback = 0; phase = Phase.PLANNING;
