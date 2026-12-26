@@ -169,13 +169,24 @@ def install():
     if mods.is_symlink() or (mods.exists() and mods.resolve() != mods):
         raise RuntimeError("Unexpected mods link")
     mods.mkdir(exist_ok=True)
-    allowed = {jars[0].name}
-    if ENVIRONMENT == "research":
-        manifest = json.loads((ROOT / "test-lab" / "research-mods.json").read_text(encoding="utf-8"))
-        allowed.update(m["filename"] for m in manifest["mods"])
+    manifest = json.loads((ROOT / "test-lab" / "research-mods.json").read_text(encoding="utf-8"))
+    runtime_mods = [m for m in manifest["mods"] if m["project"] == "fabric-api"] if ENVIRONMENT == "production" else manifest["mods"]
+    allowed = {jars[0].name, *(m["filename"] for m in runtime_mods)}
     if any(not p.is_file() or p.is_symlink() or p.name not in allowed for p in mods.iterdir()):
         raise RuntimeError("Unexpected files in dedicated mods directory; leaving them untouched")
+    for entry in list(mods.iterdir()):
+        entry.unlink()
     shutil.copyfile(jars[0], mods / jars[0].name)
+    for mod in runtime_mods:
+        cache = INSTANCE / "research-cache"
+        cache.mkdir(exist_ok=True)
+        artifact = cache / mod["filename"]
+        if not artifact.is_file() or hashlib.sha512(artifact.read_bytes()).hexdigest() != mod["sha512"]:
+            data = read_url(mod["url"])
+            if hashlib.sha512(data).hexdigest() != mod["sha512"]:
+                raise ValueError("Checksum mismatch for " + mod["project"])
+            artifact.write_bytes(data)
+        shutil.copyfile(artifact, mods / mod["filename"])
     print("Installed production JAR into dedicated mods")
 
 
