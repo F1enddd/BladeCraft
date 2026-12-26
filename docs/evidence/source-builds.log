@@ -1,0 +1,7 @@
+Caliko 478786d, JDK 21, Maven 3.9.9: mvn -pl caliko -am test package -DskipTests=false
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.315 s - in au.edu.federation.caliko.ApplicationPerfTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.073 s - in au.edu.federation.utils.CalikoUnitTests
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+JOML d46827a, JDK 21: gradlew.bat jar --console=plain
+BUILD SUCCESSFUL; joml-1.10.10-SNAPSHOT.jar

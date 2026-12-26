@@ -1,0 +1,12 @@
+[22:45:58] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.10
+[22:45:58] [main/INFO]: Loading 5 mods:
+	- bladecraft 0.1.0
+[22:46:07] [Render thread/INFO]: BladeCraft client initialized
+[22:47:00] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:clear_drops
+[22:47:09] [Render thread/INFO]: [System] [CHAT] Saved screenshot as 2026-12-26_22.47.09.png
+[22:47:23] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:warp/armor
+[22:47:33] [Render thread/INFO]: [System] [CHAT] Saved screenshot as 2026-12-26_22.47.33.png
+[22:47:53] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:scenario/anatomy
+[22:48:08] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:warp/anatomy
+[22:48:24] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:clear_drops
+[22:48:49] [Render thread/INFO]: [System] [CHAT] Saved screenshot as 2026-12-26_22.48.49.png

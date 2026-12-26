@@ -1,0 +1,92 @@
+{
+  "minecraft": "1.21.1",
+  "loader": "fabric",
+  "loader_version": "0.19.3",
+  "mods": [
+    {
+      "project": "fabric-api",
+      "project_id": "P7dR8mSH",
+      "version_id": "xAFIszFy",
+      "version": "0.116.19+1.21.1",
+      "license": "Apache-2.0",
+      "source": "https://github.com/FabricMC/fabric-api",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/xAFIszFy/fabric-api-0.116.19%2B1.21.1.jar",
+      "filename": "fabric-api-0.116.19+1.21.1.jar",
+      "sha512": "f63299c1af20f56938b34cfdd800dceb867906cd02c4c9ff05181c5f2bf4b4511febe4e0ff47541ed22684db560974b4de93952c11cc5ea77165a7c614f26b82",
+      "required": []
+    },
+    {
+      "project": "geckolib",
+      "project_id": "8BmcQJ2H",
+      "version_id": "RqHzSFlo",
+      "version": "4.9.6",
+      "license": "MIT",
+      "source": "https://github.com/bernie-g/geckolib",
+      "url": "https://cdn.modrinth.com/data/8BmcQJ2H/versions/RqHzSFlo/geckolib-fabric-1.21.1-4.9.6.jar",
+      "filename": "geckolib-fabric-1.21.1-4.9.6.jar",
+      "sha512": "5ae4a66aee1e1e1d9d1c03ffd6b5adc81f59c5b572a34c0c9e10ae91032afb0b2f01f8b2af5d45fc700c48c7a3752c06d0b7c7f2132703871fe14332816d91d9",
+      "required": [
+        "P7dR8mSH"
+      ]
+    },
+    {
+      "project": "yacl",
+      "project_id": "1eAoo2KR",
+      "version_id": "o3cDn8Vp",
+      "version": "3.8.2+1.21.1-fabric",
+      "license": "LGPL-3.0-or-later",
+      "source": "https://github.com/isXander/YetAnotherConfigLib",
+      "url": "https://cdn.modrinth.com/data/1eAoo2KR/versions/o3cDn8Vp/yet_another_config_lib_v3-3.8.2%2B1.21.1-fabric.jar",
+      "filename": "yet_another_config_lib_v3-3.8.2+1.21.1-fabric.jar",
+      "sha512": "353169f85fa63e73ce9bdd0d4ddce54e3cbc4d71153a93c982f74c68fd93325986663f94fc2f2b10f4427e8b15a0485c608c5587b3840d933204b50ea4cb6d4c",
+      "required": [
+        "P7dR8mSH"
+      ]
+    },
+    {
+      "project": "architectury-api",
+      "project_id": "lhGA9TYQ",
+      "version_id": "WklfM1A0",
+      "version": "13.0.12+fabric",
+      "license": "LGPL-3.0-only",
+      "source": "https://github.com/architectury/architectury-api",
+      "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/WklfM1A0/architectury-13.0.12-fabric.jar",
+      "filename": "architectury-13.0.12-fabric.jar",
+      "sha512": "e436b24aa54f9401bd0c3bfff95fd8df1fe44ebb7ea6e41aca0b337e09413265fbf96761065b8d7ebf3fabe45bd0fad0dee43d302efbf43e7bb8853dc9c821af",
+      "required": [
+        "P7dR8mSH"
+      ]
+    },
+    {
+      "project": "critters-and-companions",
+      "project_id": "Yd4wb5wZ",
+      "version_id": "86Y9yfJc",
+      "version": "2.7.1",
+      "license": "LicenseRef-All-Rights-Reserved",
+      "source": "https://github.com/bonsaistudi0s/CrittersAndCompanions",
+      "url": "https://cdn.modrinth.com/data/Yd4wb5wZ/versions/86Y9yfJc/crittersandcompanions-fabric-1.21.1-2.7.1.jar",
+      "filename": "crittersandcompanions-fabric-1.21.1-2.7.1.jar",
+      "sha512": "bcf0fb549da4500edabeab00cea6316123d005710a60c4a9c76b7cfa4d848cc41625c89259c64728c823d917c596d6f6e011f5271bddde7086410eae169fd019",
+      "required": [
+        "8BmcQJ2H",
+        "P7dR8mSH",
+        "1eAoo2KR",
+        "lhGA9TYQ"
+      ]
+    },
+    {
+      "project": "emotecraft",
+      "project_id": "pZ2wrerK",
+      "version_id": "daqt5qcK",
+      "version": "2.4.12+1.21.1-fabric",
+      "license": "GPL-3.0-or-later",
+      "source": "https://github.com/KosmX/emotes",
+      "url": "https://cdn.modrinth.com/data/pZ2wrerK/versions/daqt5qcK/emotecraft-for-MC1.21.1-2.4.12-fabric.jar",
+      "filename": "emotecraft-for-MC1.21.1-2.4.12-fabric.jar",
+      "sha512": "c5b7211468e657c321e574f5179547407ad6a4d82c290dc747fde500e2c3b4e8b49bff1ea95da4ff2111e228c86edf72d6ceb084fbb9c2ec01f3d6d7c7424ae0",
+      "required": [
+        "P7dR8mSH"
+      ]
+    }
+  ]
+}

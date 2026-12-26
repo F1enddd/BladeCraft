@@ -1,0 +1,18 @@
+[22:35:57] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.19.3
+[22:35:57] [main/INFO]: Loading 73 mods:
+	- bladecraft 0.1.0
+	- crittersandcompanions 2.7.1
+	- emotecraft 2.4.12
+	   \-- playeranimator 2.0.1+1.21.1
+	- geckolib 4.9.6
+[22:36:08] [Render thread/ERROR]: No data fixer registered for otter
+[22:36:08] [Render thread/INFO]: BladeCraft client initialized
+[22:36:12] [Worker-Main-11/ERROR]: Unable to parse animation: sit
+	-> Failed to parse expression 'easeinoutsine'
+[22:36:12] [Worker-Main-11/INFO]: [STDERR]: Geckolib.CompoundException: Unable to parse animation: sit
+	-> Failed to parse expression 'easeinoutsine'
+[22:37:43] [Server thread/INFO]: [BladeCraftTest: Summoned new Otter]
+[22:37:43] [Render thread/INFO]: [System] [CHAT] Summoned new Otter
+[22:38:32] [Server thread/INFO]: [BladeCraftTest: Summoned new Otter]
+[22:38:32] [Render thread/INFO]: [System] [CHAT] Summoned new Otter
+[22:40:51] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved

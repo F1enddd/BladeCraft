@@ -1,47 +1,59 @@
 # BladeCraft
 
-Клиентский мод Minecraft Java. На этапе 1 доступны минимальный мод, воспроизводимая сборка и разметка Test Lab. Игровая механика следующих этапов отсутствует.
+Клиентский мод Minecraft Java. Этап 1 содержит основу мода, Test Lab и изолированную исследовательскую среду. Следующие игровые механики не реализованы.
 
 ## Сборка
 
-Нужны JDK 21 и Python 3.10+. На Windows используйте
+Нужны JDK 21 и Python 3.10+. На Windows
 
-```powershell
+~~~powershell
 ./tools/build-windows.ps1 clean build test
-```
+~~~
 
-Скрипт временно назначает ASCII-диск для Gradle, если путь содержит кириллицу. Это обходит наблюдавшуюся ошибку загрузки тестовых классов Gradle на Windows. На остальных платформах используйте `./gradlew clean build test`. JAR находится в `build/libs/`.
+Скрипт временно назначает ASCII-диск для Gradle, если путь содержит кириллицу. На остальных платформах используйте `./gradlew clean build test`. JAR находится в `build/libs/`.
 
-```powershell
-./tools/build-windows.ps1 runClient
-```
+Для разработки доступен `./tools/build-windows.ps1 runClient`.
 
-## Отдельный игровой экземпляр
+## Production
 
-На Windows скрипт использует каталог `%LOCALAPPDATA%/BladeCraft/test-instance`. Он скачивает публичные файлы Minecraft и Fabric, использует проверенные файлы из стандартного кеша только для чтения и запускает клиент в офлайн-режиме для одиночной игры. Учётные данные не используются.
+Выделенный экземпляр находится в `%LOCALAPPDATA%/BladeCraft/test-instance`. Скрипт получает публичные файлы Minecraft и Fabric и запускает одиночный клиент в офлайн-режиме. Учётные данные не используются.
 
-```powershell
+~~~powershell
 python tools/test_instance.py prepare
 python tools/test_instance.py install
 python tools/test_instance.py launch
-```
+~~~
 
-Перед `install` соберите JAR. Команда заменяет содержимое только `mods` отмеченного экземпляра. При первом запуске создайте отдельный мир с разрешёнными командами. Закройте мир и клиент, затем установите карту в этот мир.
+Сначала создайте отдельный мир с разрешёнными командами. Закройте клиент и установите datapack в этот мир.
 
-```powershell
+~~~powershell
 python tools/test_instance.py lab --world "BladeCraft Lab"
 python tools/test_instance.py launch
-```
+~~~
 
-В мире выполните `/function bladecraft_lab:build`. Команда размечает семь площадок в районе X от 0 до 216, Z от 0 до 24, Y 100 и переносит игрока на первую. Используйте её только в выделенном тестовом мире. Повторный запуск перестраивает площадки.
+В мире выполните `/function bladecraft_lab:build`, затем `/function bladecraft_lab:help`. Команды и последствия сброса описаны в [Test Lab](docs/TEST_LAB.md).
+
+## Research
+
+Исследовательский экземпляр находится в `%LOCALAPPDATA%/BladeCraft/research-instance`. Он использует отдельные миры, настройки, моды и Fabric Loader 0.19.3. Production остаётся на Loader 0.16.10.
+
+~~~powershell
+python tools/test_instance.py prepare --environment research
+python tools/test_instance.py research-mods --environment research
+python tools/test_instance.py launch --environment research
+~~~
+
+Перед установкой соберите JAR и закройте соответствующий клиент. Скрипт проверяет SHA-512 модов и оставляет неизвестные файлы в `mods` нетронутыми, останавливая установку при их обнаружении. Версии закреплены в [манифесте](test-lab/research-mods.json). Результаты и ограничения описаны в [каталоге](docs/MOD_RESEARCH.md).
 
 ## Документы
 
-- [Roadmap](BLADECRAFT_ROADMAP.md) задаёт долгосрочные границы.
-- [Совместимость и исследование](docs/COMPATIBILITY.md)
+- [Roadmap](BLADECRAFT_ROADMAP.md)
 - [Архитектура](docs/ARCHITECTURE.md)
+- [Совместимость](docs/COMPATIBILITY.md)
+- [Исследование](docs/MOD_RESEARCH.md)
+- [Test Lab](docs/TEST_LAB.md)
 - [План проверки](docs/TEST_PLAN.md)
 - [Статус этапа](docs/PROJECT_STATUS.md)
-- [Порядок работы с заданиями](prompts/)
+- [Задания](prompts/)
 
-Следующий этап требует явного принятия текущего этапа пользователем.
+Следующий этап требует отдельного принятия текущего этапа пользователем.

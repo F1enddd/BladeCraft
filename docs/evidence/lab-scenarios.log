@@ -1,0 +1,8 @@
+[22:42:47] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:build
+[22:42:51] [Render thread/INFO]: [System] [CHAT] BladeCraft Test Lab is ready
+[22:43:20] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:scenario/anatomy
+[22:43:55] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:warp/anatomy
+[22:44:07] [Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:scenario/performance_100
+[22:44:22] [Render thread/INFO]: [System] [CHAT] Test passed, count: 100
+[22:33:11] [Render thread/INFO]: [System] [CHAT] All seven Lab regions verified
+100-entity count and seven-region verification were observed before the final loot-cleanup addition.

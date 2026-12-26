@@ -1,0 +1,8 @@
+[22:34:41] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.10
+[22:34:41] [main/INFO]: Immediate reason: [HARD_DEP_NO_CANDIDATE crittersandcompanions 2.7.1 {depends fabricloader @ [>=0.19.3]}, ROOT_FORCELOAD_SINGLE crittersandcompanions 2.7.1]
+[22:34:41] [main/INFO]: Reason: [HARD_DEP crittersandcompanions 2.7.1 {depends fabricloader @ [>=0.19.3]}, HARD_DEP geckolib 4.9.6 {depends fabricloader @ [>=0.17]}, HARD_DEP yet_another_config_lib_v3 3.8.2+1.21.1-fabric {depends fabricloader @ [>=0.17.0]}]
+[22:34:41] [main/INFO]: Fix: add [], remove [], replace [[fabricloader 0.16.10] -> add:fabricloader 0.19.3 ([[0.19.3,∞)])]
+[22:34:41] [main/ERROR]: Incompatible mods found!
+	 - Mod 'Critters and Companions' (crittersandcompanions) 2.7.1 requires version 0.19.3 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.16.10!
+	 - Mod 'GeckoLib 4' (geckolib) 4.9.6 requires version 0.17 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.16.10!
+	 - Mod 'YetAnotherConfigLib' (yet_another_config_lib_v3) 3.8.2+1.21.1-fabric requires version 0.17.0 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.16.10!

@@ -1,14 +1,15 @@
 # План проверки
 
-| Проверка | Команда или действие | Результат |
+| Проверка | Команда или действие | Ожидаемый результат |
 |---|---|---|
-| Java и сборка | `./tools/build-windows.ps1 clean build test` | JUnit, проверка метаданных JAR и сборка datapack |
-| Карта и правила запуска | `python -m unittest discover -s tools -p "test_*.py" -v` | Сверка генерации, семь площадок, правила выбора библиотек |
-| Dev-клиент | `./tools/build-windows.ps1 runClient` | Строка `BladeCraft client initialized` в журнале |
-| Production | `python tools/test_instance.py install`, затем `launch` | Мод загружен из выделенного `mods` |
-| Карта | Установить datapack в выделенный мир и выполнить `/function bladecraft_lab:build` | Семь подписанных площадок, перенос на первую |
-| Регрессия карты | `/function bladecraft_lab:verify` | Через 3 секунды сообщение `All seven Lab regions verified` |
+| Сборка | `./tools/build-windows.ps1 clean build test` | JUnit, Python-тесты, проверка JAR и сборка datapack |
+| Генерация | `python -m unittest discover -s tools -p "test_*.py" -v` | Совпадение функций, границ и числа сущностей |
+| Production | `python tools/test_instance.py install`, затем `launch` | Строка `BladeCraft client initialized` |
+| Карта | `/function bladecraft_lab:build`, затем `verify` | Сообщение `All seven Lab regions verified` |
+| Осмотр | `scenario/anatomy`, затем `warp/anatomy` | Шесть образцов на постаментах |
+| Нагрузка | `scenario/performance_<число>`, затем `warp/performance` | Количество совпадает с заданным |
+| Research | `python tools/test_instance.py launch --environment research` | Совместная загрузка группы, проверка модели и меню Emotecraft |
 
-После запуска проверить журнал `logs/latest.log` выделенного экземпляра. В мире осмотреть площадки и сохранить снимок клавишей F2. Для повторной установки закрыть клиент. Действия с миром выполняются только в выделенном экземпляре.
+Для команд без полного префикса используйте `/function bladecraft_lab:`. После задержки сценария число загруженных сущностей можно проверить через `/execute if entity @e[tag=bc_lab_performance]`. Тестировать следует в выделенном мире. Подробности приведены в [Test Lab](TEST_LAB.md).
 
-Координаты площадок по X начинаются с 0 и увеличиваются на 32. Каждая площадка занимает 25 × 25 блоков на Y 100. Порядок соответствует roadmap.
+Результаты, ограничения и ссылки на доказательства находятся в [статусе](PROJECT_STATUS.md).

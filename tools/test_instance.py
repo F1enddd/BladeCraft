@@ -16,9 +16,12 @@ import uuid
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTANCE = Path(os.environ.get("LOCALAPPDATA", ROOT / ".local")) / "BladeCraft" / "test-instance"
+BASE = Path(os.environ.get("LOCALAPPDATA", ROOT / ".local")) / "BladeCraft"
+INSTANCE = BASE / "test-instance"
+ENVIRONMENT = "production"
 MC = "1.21.1"
 LOADER = "0.16.10"
+RESEARCH_LOADER = "0.19.3"
 MARKER = ".bladecraft-test-instance"
 HEADERS = {"User-Agent": "BladeCraft-TestInstance/1.0"}
 
@@ -44,13 +47,14 @@ def fetch(url, dest, sha1=None):
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     # Reuse only verified public game files from the standard cache, read-only.
-    cache = Path(os.environ.get("APPDATA", "")) / ".minecraft"
+    caches = [BASE / "test-instance", Path(os.environ.get("APPDATA", "")) / ".minecraft"]
     try:
         relative = dest.relative_to(INSTANCE)
-        candidate = cache / relative
-        if sha1 and candidate.is_file() and hashlib.sha1(candidate.read_bytes()).hexdigest() == sha1:
-            shutil.copyfile(candidate, dest)
-            return dest
+        for cache in caches:
+            candidate = cache / relative
+            if candidate != dest and sha1 and candidate.is_file() and hashlib.sha1(candidate.read_bytes()).hexdigest() == sha1:
+                shutil.copyfile(candidate, dest)
+                return dest
     except ValueError:
         pass
     try:
@@ -80,10 +84,13 @@ def allowed(rules):
 
 
 def initialize():
+    if INSTANCE.is_symlink() or INSTANCE.resolve() != INSTANCE:
+        raise RuntimeError("Unexpected instance link")
     if INSTANCE.exists() and not (INSTANCE / MARKER).is_file():
         raise RuntimeError("Existing directory lacks the BladeCraft instance marker")
     INSTANCE.mkdir(parents=True, exist_ok=True)
-    (INSTANCE / MARKER).write_text("BladeCraft isolated test instance\n", encoding="utf-8")
+    if not (INSTANCE / MARKER).exists():
+        (INSTANCE / MARKER).write_text("BladeCraft isolated " + ENVIRONMENT + " instance\n", encoding="utf-8")
 
 
 def prepare():
@@ -149,7 +156,7 @@ def prepare():
         "main": fabric["mainClass"], "classpath": [str(p.relative_to(INSTANCE)) for p in classpath],
         "assetIndex": index["id"], "jvm": fabric.get("arguments", {}).get("jvm", [])
     }), encoding="utf-8")
-    print("Production client prepared", flush=True)
+    print(f"{ENVIRONMENT.capitalize()} client prepared", flush=True)
 
 
 def install():
@@ -162,13 +169,46 @@ def install():
     if mods.is_symlink() or (mods.exists() and mods.resolve() != mods):
         raise RuntimeError("Unexpected mods link")
     mods.mkdir(exist_ok=True)
-    entries = list(mods.iterdir())
-    if any(not p.is_file() or p.is_symlink() for p in entries):
-        raise RuntimeError("Unexpected directory or link in dedicated mods directory")
-    for entry in entries:
-        entry.unlink()
+    allowed = {jars[0].name}
+    if ENVIRONMENT == "research":
+        manifest = json.loads((ROOT / "test-lab" / "research-mods.json").read_text(encoding="utf-8"))
+        allowed.update(m["filename"] for m in manifest["mods"])
+    if any(not p.is_file() or p.is_symlink() or p.name not in allowed for p in mods.iterdir()):
+        raise RuntimeError("Unexpected files in dedicated mods directory; leaving them untouched")
     shutil.copyfile(jars[0], mods / jars[0].name)
     print("Installed production JAR into dedicated mods")
+
+
+def install_research():
+    if ENVIRONMENT != "research":
+        raise RuntimeError("Research mods require --environment research")
+    initialize()
+    if not (INSTANCE / "launch.json").is_file():
+        raise RuntimeError("Prepare the research instance first")
+    manifest = json.loads((ROOT / "test-lab" / "research-mods.json").read_text(encoding="utf-8"))
+    if (manifest["minecraft"] != MC or manifest["loader"] != "fabric"
+            or manifest["loader_version"] != LOADER):
+        raise RuntimeError("Research manifest targets a different game")
+    ids = {m["project_id"] for m in manifest["mods"]}
+    cache = INSTANCE / "research-cache"
+    cache.mkdir(exist_ok=True)
+    paths = []
+    for mod in manifest["mods"]:
+        if not set(mod["required"]).issubset(ids):
+            raise RuntimeError("Research manifest lacks a required dependency")
+        if Path(mod["filename"]).name != mod["filename"]:
+            raise ValueError("Invalid mod filename")
+        path = cache / mod["filename"]
+        if not path.exists() or hashlib.sha512(path.read_bytes()).hexdigest() != mod["sha512"]:
+            data = read_url(mod["url"])
+            if hashlib.sha512(data).hexdigest() != mod["sha512"]:
+                raise ValueError("Checksum mismatch for " + mod["project"])
+            path.write_bytes(data)
+        paths.append(path)
+    install()
+    for path in paths:
+        shutil.copyfile(path, INSTANCE / "mods" / path.name)
+    print("Installed pinned research group into isolated research instance")
 
 
 def install_lab(world):
@@ -207,13 +247,19 @@ def launch():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["prepare", "install", "lab", "launch"])
+    parser.add_argument("action", choices=["prepare", "install", "research-mods", "lab", "launch"])
+    parser.add_argument("--environment", choices=["production", "research"], default="production")
     parser.add_argument("--world")
     args = parser.parse_args()
+    ENVIRONMENT = args.environment
+    LOADER = RESEARCH_LOADER if ENVIRONMENT == "research" else "0.16.10"
+    INSTANCE = BASE / ("test-instance" if ENVIRONMENT == "production" else "research-instance")
     if args.action == "prepare":
         prepare()
     elif args.action == "install":
         install()
+    elif args.action == "research-mods":
+        install_research()
     elif args.action == "lab":
         if not args.world:
             parser.error("lab requires --world")

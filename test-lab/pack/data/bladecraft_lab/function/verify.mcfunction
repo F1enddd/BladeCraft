@@ -1,2 +1,2 @@
-forceload add 0 0 216 24
-schedule function bladecraft_lab:verify_finish 3s replace
+execute in minecraft:overworld run forceload add 0 0 240 48
+schedule function bladecraft_lab:internal/verify 3s replace
