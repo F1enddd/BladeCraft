@@ -1,0 +1,6 @@
+[main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.10
+- bladecraft 0.1.0
+[Render thread/INFO]: BladeCraft client initialized
+[Server thread/INFO]: [BladeCraftTest: Running function bladecraft_lab:verify]
+[Render thread/INFO]: [System] [CHAT] Running function bladecraft_lab:verify
+[Render thread/INFO]: [System] [CHAT] All seven Lab regions verified

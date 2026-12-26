@@ -1,0 +1,51 @@
+plugins {
+    id 'fabric-loom' version "${loom_version}"
+}
+
+version = project.mod_version
+group = project.group
+base { archivesName = 'bladecraft' }
+
+repositories { mavenCentral() }
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    withSourcesJar()
+}
+tasks.withType(JavaCompile).configureEach { options.release = 21 }
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+test { useJUnitPlatform() }
+tasks.register('labPack', Zip) {
+    from 'test-lab/pack'
+    archiveFileName = 'bladecraft-lab.zip'
+    destinationDirectory = layout.buildDirectory.dir('lab')
+}
+tasks.register('labCheck', Exec) {
+    def python = System.getProperty('os.name').toLowerCase().contains('windows') ? 'python' : 'python3'
+    commandLine python, '-m', 'unittest', 'discover', '-s', 'tools', '-p', 'test_*.py', '-v'
+}
+tasks.register('verifyProductionJar') {
+    dependsOn tasks.named('remapJar')
+    doLast {
+        def jar = tasks.named('remapJar').get().archiveFile.get().asFile
+        new java.util.zip.ZipFile(jar).withCloseable { zip ->
+            assert zip.getEntry('fabric.mod.json') != null
+            assert zip.getEntry('dev/bladecraft/BladeCraftClient.class') != null
+            def metadata = new groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry('fabric.mod.json')))
+            assert metadata.environment == 'client'
+            assert metadata.version == project.version.toString()
+        }
+    }
+}
+check.dependsOn tasks.named('labPack'), tasks.named('labCheck'), tasks.named('verifyProductionJar')

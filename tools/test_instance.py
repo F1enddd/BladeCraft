@@ -1,0 +1,222 @@
+"""Prepare and launch an isolated, offline single-player production client.
+
+Downloads only public Minecraft/Fabric artifacts. Never reads launcher accounts.
+"""
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import time
+import urllib.request
+import uuid
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTANCE = Path(os.environ.get("LOCALAPPDATA", ROOT / ".local")) / "BladeCraft" / "test-instance"
+MC = "1.21.1"
+LOADER = "0.16.10"
+MARKER = ".bladecraft-test-instance"
+HEADERS = {"User-Agent": "BladeCraft-TestInstance/1.0"}
+
+
+def read_url(url):
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=25) as response:
+                return response.read()
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(attempt + 1)
+
+
+def get_json(url):
+    return json.loads(read_url(url))
+
+
+def fetch(url, dest, sha1=None):
+    dest = Path(dest)
+    if dest.exists() and (not sha1 or hashlib.sha1(dest.read_bytes()).hexdigest() == sha1):
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # Reuse only verified public game files from the standard cache, read-only.
+    cache = Path(os.environ.get("APPDATA", "")) / ".minecraft"
+    try:
+        relative = dest.relative_to(INSTANCE)
+        candidate = cache / relative
+        if sha1 and candidate.is_file() and hashlib.sha1(candidate.read_bytes()).hexdigest() == sha1:
+            shutil.copyfile(candidate, dest)
+            return dest
+    except ValueError:
+        pass
+    try:
+        data = read_url(url)
+    except OSError as error:
+        raise RuntimeError(f"Download failed: {url}") from error
+    if sha1 and hashlib.sha1(data).hexdigest() != sha1:
+        raise ValueError(f"Checksum mismatch: {url}")
+    dest.write_bytes(data)
+    return dest
+
+
+def allowed(rules):
+    if not rules:
+        return True
+    result = False
+    for rule in rules:
+        system = rule.get("os", {})
+        if system.get("name", "windows") != "windows":
+            continue
+        if system.get("arch") and system["arch"] not in ("x86_64", "amd64"):
+            continue
+        if rule.get("features"):
+            continue
+        result = rule["action"] == "allow"
+    return result
+
+
+def initialize():
+    if INSTANCE.exists() and not (INSTANCE / MARKER).is_file():
+        raise RuntimeError("Existing directory lacks the BladeCraft instance marker")
+    INSTANCE.mkdir(parents=True, exist_ok=True)
+    (INSTANCE / MARKER).write_text("BladeCraft isolated test instance\n", encoding="utf-8")
+
+
+def prepare():
+    initialize()
+    manifest = get_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
+    vanilla = get_json(next(v["url"] for v in manifest["versions"] if v["id"] == MC))
+    fabric = get_json(f"https://meta.fabricmc.net/v2/versions/loader/{MC}/{LOADER}/profile/json")
+    tasks = []
+    classpath = []
+    natives = []
+    for lib in vanilla["libraries"]:
+        if not allowed(lib.get("rules")):
+            continue
+        name = lib["name"]
+        if "natives-windows-" in name:
+            continue
+        artifact = lib.get("downloads", {}).get("artifact")
+        if not artifact:
+            continue
+        target = INSTANCE / "libraries" / artifact["path"]
+        tasks.append((artifact["url"], target, artifact.get("sha1")))
+        classpath.append(target)
+        if "natives-windows" in name:
+            natives.append(target)
+    for lib in fabric["libraries"]:
+        group, artifact, version = lib["name"].split(":")[:3]
+        path = f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.jar"
+        target = INSTANCE / "libraries" / path
+        tasks.append((lib["url"].rstrip("/") + "/" + path, target, lib.get("sha1")))
+        classpath.append(target)
+    client = vanilla["downloads"]["client"]
+    client_path = INSTANCE / "versions" / MC / f"{MC}.jar"
+    tasks.append((client["url"], client_path, client["sha1"]))
+    classpath.append(client_path)
+    index = vanilla["assetIndex"]
+    index_path = INSTANCE / "assets" / "indexes" / (index["id"] + ".json")
+    fetch(index["url"], index_path, index["sha1"])
+    assets = json.loads(index_path.read_text(encoding="utf-8"))
+    for obj in assets["objects"].values():
+        digest = obj["hash"]
+        tasks.append((f"https://resources.download.minecraft.net/{digest[:2]}/{digest}",
+                      INSTANCE / "assets" / "objects" / digest[:2] / digest, digest))
+    tasks = list({str(t[1]): t for t in tasks}.values())
+    print(f"Preparing {len(tasks)} public artifacts", flush=True)
+    failures = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(fetch, *task) for task in tasks]
+        for future in concurrent.futures.as_completed(futures):
+            try:
+                future.result()
+            except Exception as error:
+                failures.append(str(error))
+    if failures:
+        raise RuntimeError("Artifact preparation failed:\\n" + "\\n".join(failures))
+    native_dir = INSTANCE / "natives"
+    native_dir.mkdir(exist_ok=True)
+    for path in natives:
+        with zipfile.ZipFile(path) as archive:
+            for entry in archive.namelist():
+                if entry.lower().endswith(".dll"):
+                    (native_dir / Path(entry).name).write_bytes(archive.read(entry))
+    (INSTANCE / "launch.json").write_text(json.dumps({
+        "main": fabric["mainClass"], "classpath": [str(p.relative_to(INSTANCE)) for p in classpath],
+        "assetIndex": index["id"], "jvm": fabric.get("arguments", {}).get("jvm", [])
+    }), encoding="utf-8")
+    print("Production client prepared", flush=True)
+
+
+def install():
+    initialize()
+    jars = list((ROOT / "build" / "libs").glob("bladecraft-*.jar"))
+    jars = [j for j in jars if not j.name.endswith(("-sources.jar", "-dev.jar"))]
+    if len(jars) != 1:
+        raise RuntimeError("Build exactly one production JAR first")
+    mods = INSTANCE / "mods"
+    if mods.is_symlink() or (mods.exists() and mods.resolve() != mods):
+        raise RuntimeError("Unexpected mods link")
+    mods.mkdir(exist_ok=True)
+    entries = list(mods.iterdir())
+    if any(not p.is_file() or p.is_symlink() for p in entries):
+        raise RuntimeError("Unexpected directory or link in dedicated mods directory")
+    for entry in entries:
+        entry.unlink()
+    shutil.copyfile(jars[0], mods / jars[0].name)
+    print("Installed production JAR into dedicated mods")
+
+
+def install_lab(world):
+    initialize()
+    if Path(world).name != world or world in (".", ".."):
+        raise ValueError("Use a single world folder name")
+    target = INSTANCE / "saves" / world
+    if target.resolve() != target or not (target / "level.dat").is_file():
+        raise RuntimeError("Dedicated test world not found")
+    destination = target / "datapacks"
+    if destination.exists() and destination.resolve() != destination:
+        raise RuntimeError("Unexpected datapacks link")
+    destination.mkdir(exist_ok=True)
+    shutil.copyfile(ROOT / "build" / "lab" / "bladecraft-lab.zip", destination / "bladecraft-lab.zip")
+    print("Installed lab data pack into dedicated test world")
+
+
+def launch():
+    data = json.loads((INSTANCE / "launch.json").read_text(encoding="utf-8"))
+    java = shutil.which("java")
+    if not java:
+        raise RuntimeError("Java 21 is required")
+    natives = str(INSTANCE / "natives")
+    offline_id = str(uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:BladeCraftTest").digest(), version=3))
+    cp = os.pathsep.join(str(INSTANCE / p) for p in data["classpath"])
+    jvm = [x for x in data["jvm"] if isinstance(x, str)]
+    command = [java, "-Xmx2G", *jvm, f"-Djava.library.path={natives}",
+               f"-Djna.tmpdir={natives}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}",
+               "-cp", cp, data["main"], "--username", "BladeCraftTest",
+               "--version", f"fabric-{MC}", "--gameDir", str(INSTANCE),
+               "--assetsDir", str(INSTANCE / "assets"), "--assetIndex", data["assetIndex"],
+               "--uuid", offline_id, "--accessToken", "0", "--userType", "legacy",
+               "--versionType", "release"]
+    subprocess.run(command, cwd=INSTANCE, check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["prepare", "install", "lab", "launch"])
+    parser.add_argument("--world")
+    args = parser.parse_args()
+    if args.action == "prepare":
+        prepare()
+    elif args.action == "install":
+        install()
+    elif args.action == "lab":
+        if not args.world:
+            parser.error("lab requires --world")
+        install_lab(args.world)
+    else:
+        launch()

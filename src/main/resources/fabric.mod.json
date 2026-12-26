@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "bladecraft",
+  "version": "${version}",
+  "name": "BladeCraft",
+  "description": "Client-side foundation for BladeCraft.",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.bladecraft.BladeCraftClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "1.21.1",
+    "java": ">=21"
+  }
+}
