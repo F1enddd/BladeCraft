@@ -19,7 +19,8 @@ public final class ArmKinematics {
         double along = (upperLength * upperLength - forearmLength * forearmLength
                 + solvedDistance * solvedDistance) / (2 * solvedDistance);
         double height = Math.sqrt(Math.max(0, upperLength * upperLength - along * along));
-        Vec3 axis = new Vec3(side < 0 ? -1 : 1, 0, 0);
+        // A low elbow with an outward pole keeps both wrists clear of the torso.
+        Vec3 axis = new Vec3(side < 0 ? -.7 : .7, -1, -.25);
         Vec3 perpendicular = axis.subtract(direction.multiply(axis.dot(direction)));
         if (perpendicular.lengthSquared() < 1e-8) {
             axis = new Vec3(0, 0, 1);

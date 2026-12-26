@@ -2,6 +2,7 @@ package dev.bladecraft.combat;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.KeyMapping;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -23,6 +24,8 @@ public final class CombatInput {
     private final AttackInputState input = new AttackInputState();
     private final BladeAnimationController animation = new BladeAnimationController();
     private volatile boolean available;
+    private BladeMode.Pose previousPose = dynamics.pose();
+    private Vec3 previousVelocity = Vec3.ZERO;
     private int cooldown;
     private CombatEngine.Assessment lastAssessment = new CombatEngine.Assessment(0, CombatEngine.Severity.MINOR, false);
     private Vec3 previousHandle;
@@ -44,12 +47,15 @@ public final class CombatInput {
     }
 
     public static void onMouseMove(double x, double y) {
-        if (active == null || !active.dynamics.isControlled()) return;
+        if (active == null) return;
         active.input.move(active.client.options.keyAttack.isDown(), active.canControl(), x, y);
     }
 
     public static SwordDynamics current() { return active == null ? null : active.dynamics; }
-    public static boolean isSwordControlled() { return active != null && active.dynamics.isControlled(); }
+    public static boolean isSwordControlled() {
+        return active != null && active.canControl()
+                && (active.dynamics.isControlled() || active.client.options.keyAttack.isDown());
+    }
 
     private boolean canControl() {
         return client.player != null && client.level != null && client.hasSingleplayerServer()
@@ -63,6 +69,18 @@ public final class CombatInput {
         return active != null && BladeAnimationController.ownsAttack(active.canControl(), activation, active.bladeMode.phase());
     }
 
+    /** Shared transition used by the V key and the opt-in Test Lab. */
+    public static BladeMode.Phase toggleBladeMode() {
+        if (active == null) return BladeMode.Phase.READY;
+        if (active.bladeMode.phase() == BladeMode.Phase.READY) active.bladeMode.begin(active.dynamics.pose());
+        else if (active.bladeMode.phase() == BladeMode.Phase.PLANNING) active.bladeMode.finish();
+        return active.bladeMode.phase();
+    }
+
+    public static BladeMode.Phase bladeModeState() {
+        return active == null ? BladeMode.Phase.READY : active.bladeMode.phase();
+    }
+
     public static void loseFocus() {
         if (active == null) return;
         active.input.loseFocus(active.client.options.keyAttack.isDown());
@@ -71,7 +89,10 @@ public final class CombatInput {
 
     private void suspend() {
         available = false;
-        weaponController.acceptInput(false, false, 0, 0);
+        dynamics.reset();
+        weaponController.clearStrokeDirection();
+        previousPose = dynamics.pose();
+        previousVelocity = Vec3.ZERO;
         animation.reset(dynamics.grip());
         previousHandle = previousTip = null;
     }
@@ -90,35 +111,40 @@ public final class CombatInput {
             return;
         }
         while (gripKey.consumeClick()) weaponController.setGrip(dynamics.grip() == Grip.ONE_HANDED ? Grip.TWO_HANDED : Grip.ONE_HANDED);
-        while (bladeKey.consumeClick()) {
-            if (bladeMode.phase() == BladeMode.Phase.READY) bladeMode.begin();
-            else if (bladeMode.phase() == BladeMode.Phase.PLANNING) bladeMode.finish();
+        weaponController.acceptInput(sample.held(), true, sample.dx(), sample.dy());
+        while (bladeKey.consumeClick()) toggleBladeMode();
+        if (bladeMode.phase() == BladeMode.Phase.PLANNING && sample.held()) {
+            bladeMode.record(new BladeMode.Pose(dynamics.position(), dynamics.rotation()));
         }
         bladeMode.tick();
-        weaponController.acceptInput(sample.held(), true, sample.dx(), sample.dy());
         if (bladeMode.phase() == BladeMode.Phase.EXECUTING) {
             BladeMode.Pose pose = bladeMode.next();
             if (pose != null) weaponController.drive(pose);
-        } else if (bladeMode.phase() == BladeMode.Phase.PLANNING) {
-            bladeMode.record(new BladeMode.Pose(dynamics.position(), dynamics.rotation()));
         }
+        previousPose = dynamics.pose();
+        previousVelocity = dynamics.velocity();
         weaponController.step(1.0 / 20.0);
         animation.advance(dynamics.isControlled(), dynamics.grip());
         if (cooldown > 0) cooldown--;
         detectContacts();
     }
 
-    private Vec3 worldPoint(Vec3 local) {
-        double yaw = Math.toRadians(client.player.getYRot());
-        double c = Math.cos(yaw), s = Math.sin(yaw);
-        return new Vec3(client.player.getX() + c * local.x() - s * local.z(),
-                client.player.getY() + 1.1 + local.y(),
-                client.player.getZ() + s * local.x() + c * local.z());
+    public static PlayerFrames.View view(AbstractClientPlayer player, float partialTick) {
+        if (active == null || player != active.client.player || !active.animation.visible() || !active.canControl()) return null;
+        double t = Math.clamp(partialTick, 0, 1);
+        PlayerSpace space = PlayerFrames.capture(player, (float) t);
+        HandPose pose = HandPose.solve(space, active.previousPose.interpolate(active.dynamics.pose(), t),
+                active.previousVelocity.lerp(active.dynamics.velocity(), t),
+                active.weaponController.renderStrokeDirection(t), active.animation.support(t));
+        return new PlayerFrames.View(space, pose, active.animation.weight(t));
     }
 
     private void detectContacts() {
-        Vec3 handle = worldPoint(dynamics.position());
-        Vec3 tip = worldPoint(dynamics.position().add(new Vec3(0, 0, .78)));
+        PlayerSpace frame = PlayerFrames.capture(client.player, 1);
+        WeaponTransform weapon = HandPose.solve(frame, dynamics.pose(), dynamics.velocity(),
+                weaponController.strokeDirection(), animation.support(1)).weapon();
+        Vec3 handle = frame.world(weapon.edge());
+        Vec3 tip = frame.world(weapon.tip());
         if (previousTip == null || previousHandle == null) {
             previousHandle = handle;
             previousTip = tip;
@@ -135,7 +161,7 @@ public final class CombatInput {
                 if (block.getType() != HitResult.Type.MISS) {
                     Direction face = block.getDirection();
                     Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
-                    dynamics.collide(worldToLocal(normal), .08);
+                    dynamics.collide(frame.localDirection(normal), .08);
                     break;
                 }
             }
@@ -146,8 +172,8 @@ public final class CombatInput {
                 boolean hit = ContactDetector.intersects(previousHandle, previousTip, handle, tip, box);
                 Vec3 movement = tip.subtract(previousTip).multiply(20);
                 CombatEngine.Assessment assessment = combatEngine.assess(
-                        client.player.getMainHandItem(), entity, movement.length(), movement, bladeAxisInWorld());
-                if (hit && cooldown == 0 && assessment.eligible()) {
+                        client.player.getMainHandItem(), entity, movement.length(), movement, frame.worldDirection(weapon.axis()));
+                if (hit && bladeMode.phase() != BladeMode.Phase.PLANNING && cooldown == 0 && assessment.eligible()) {
                     lastAssessment = assessment;
                     if (combatEngine.applyVanillaAttack(client, entity)) {
                         cooldown = 8;
@@ -164,25 +190,14 @@ public final class CombatInput {
         return from.add(to.subtract(from).multiply(t));
     }
 
-    private Vec3 worldToLocal(Vec3 vector) {
-        double yaw = Math.toRadians(client.player.getYRot());
-        double c = Math.cos(yaw), s = Math.sin(yaw);
-        return new Vec3(c * vector.x() + s * vector.z(), vector.y(), -s * vector.x() + c * vector.z());
-    }
-
-    private Vec3 bladeAxisInWorld() {
-        Vec3 rotation = dynamics.rotation();
-        Vec3 local = new Vec3(Math.sin(rotation.y()) * Math.cos(rotation.z()),
-                -Math.sin(rotation.x()), Math.cos(rotation.y()) * Math.cos(rotation.z()));
-        double yaw = Math.toRadians(client.player.getYRot());
-        double c = Math.cos(yaw), s = Math.sin(yaw);
-        return new Vec3(c * local.x() - s * local.z(), local.y(), s * local.x() + c * local.z()).normalized();
-    }
-
     public SwordDynamics dynamics() { return dynamics; }
     public BladeMode bladeMode() { return bladeMode; }
     public static BladeMode.Phase currentBladeMode() {
         return active == null || !active.available ? BladeMode.Phase.READY : active.bladeMode.phase();
+    }
+    public static int bladePoseCount() { return active == null ? 0 : active.bladeMode.path().size(); }
+    public static int bladePlanningTicksRemaining() {
+        return active == null ? 0 : active.bladeMode.planningTicksRemaining();
     }
     public static CombatEngine.Assessment lastAssessment() {
         return active == null ? new CombatEngine.Assessment(0, CombatEngine.Severity.MINOR, false) : active.lastAssessment;
@@ -193,6 +208,8 @@ public final class CombatInput {
 
     public static java.util.List<Vec3> previewWorldPath() {
         if (active == null || active.client.player == null) return java.util.List.of();
-        return active.bladeMode.path().stream().map(pose -> active.worldPoint(pose.position())).toList();
+        PlayerSpace frame = PlayerFrames.capture(active.client.player, 1);
+        return active.bladeMode.path().stream().map(pose ->
+                frame.world(HandPose.solve(frame, pose, Vec3.ZERO, active.animation.support(1)).weapon().tip())).toList();
     }
 }

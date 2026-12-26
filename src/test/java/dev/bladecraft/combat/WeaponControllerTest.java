@@ -46,4 +46,19 @@ class WeaponControllerTest {
             assertEquals(first.dynamics().rotation(), second.dynamics().rotation());
         }
     }
+
+    @Test void renderedStrokeDirectionInterpolatesBetweenClientTicks() {
+        WeaponController controller = new WeaponController();
+        controller.acceptInput(true, true, 28, -12);
+        controller.step(.05);
+
+        Vec3 previous = controller.renderStrokeDirection(0);
+        for (int i = 1; i <= 4; i++) {
+            Vec3 rendered = controller.renderStrokeDirection(i / 4.0);
+            assertTrue(rendered.subtract(previous).length() < .1,
+                    "rendered stroke direction must not jump at the 20 Hz simulation boundary");
+            previous = rendered;
+        }
+        assertEquals(controller.strokeDirection(), controller.renderStrokeDirection(1));
+    }
 }

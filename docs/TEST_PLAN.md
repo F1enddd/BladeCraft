@@ -4,15 +4,16 @@
 |---|---|---|
 | Сборка | `./tools/build-windows.ps1 clean build test` | JUnit, Python-тесты, проверка JAR и сборка datapack |
 | Детерминированная траектория | JUnit `DeterministicTrajectoryTest` и `src/test/resources/trajectories/basic_sweep.csv` | Два повторных прогона дают одинаковые положения и ориентации |
-| Мышь и камера | В игре удерживать ЛКМ с мечом и провести курсором | Меч движется, камера не вращается; после отпускания меч возвращается с инерцией |
+| Управление и направления | `python tools/test_instance.py launch --combat-checks --combat-mode poses` | Test Lab проверяет горизонталь, вертикаль, диагональ, смену направления, возврат, 6 сочетаний перспективы и хвата; завершает `poses PASS` |
+| Реальная мышь | В выделенном test instance выполнить `/bctest watch`, затем удерживать ЛКМ и двигать мышь в разные стороны | Лаборатория пишет нативные mouse down/move/up, состояние захвата, ротацию камеры и состояние меча в `logs/latest.log` |
 | Хват | Переключить `G` с мечом в руке и повторить проводку | Поза второй руки видима, двуручный меч разгоняется медленнее |
 | Стена | Удерживать ЛКМ и провести меч через collider стены | Скорость клинка отклоняется или гаснет |
-| Blade Mode | `V`, провести несколько траекторий ЛКМ, `V` | Отображается цветная линия до восьми сегментов, время мира замедляется, точки воспроизводятся и завершаются recovery |
+| Blade Mode | `python tools/test_instance.py launch --combat-checks --combat-mode blade` | Запись длится 10 секунд, мир заморожен, сохраняются несколько поз; затем порядок поз быстро проигрывается и режим возвращается в READY (`blade PASS`) |
 | Обычный урон | Разместить моба на Combat Arena и провести подтверждённым ударом | Контакт проходит узкую swept-проверку, сервер применяет обычный урон Minecraft |
 | Зачарование | Выдать меч через `/give` с выбранным стандартным зачарованием | Оценка учитывает Sharpness, Smite и Bane of Arthropods; сервер сохраняет ванильный расчёт урона |
 | Перспектива | Повторить ввод в первом и третьем лице | Предмет первого лица перемещается; модель игрока показывает управляемую позу в третьем лице |
 | Генерация | `python -m unittest discover -s tools -p "test_*.py" -v` | Совпадение функций, границ и числа сущностей |
-| Production | `python tools/test_instance.py install`, затем `launch` | Строка `BladeCraft client initialized` |
+| Production | `python tools/test_instance.py install`, затем `python tools/test_instance.py launch --combat-checks --combat-mode poses` | Проверяется установленный production JAR в Minecraft 1.21.1 / Fabric Loader 0.16.10; строка `poses PASS` подтверждает прогон |
 | Карта | `/function bladecraft_lab:build`, затем `verify` | Сообщение `All seven Lab regions verified` |
 | Осмотр | `scenario/anatomy`, затем `warp/anatomy` | Шесть образцов на постаментах |
 | Нагрузка | `scenario/performance_<число>`, затем `warp/performance` | Количество совпадает с заданным |

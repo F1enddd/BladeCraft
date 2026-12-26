@@ -237,7 +237,24 @@ def install_lab(world):
     print("Installed lab data pack into dedicated test world")
 
 
-def launch():
+def combat_check_args(mode="poses"):
+    marker = INSTANCE / MARKER
+    world = INSTANCE / "saves" / "BladeCraft Lab"
+    if (ENVIRONMENT != "production" or INSTANCE.resolve() != INSTANCE or not marker.is_file()
+            or marker.read_text(encoding="utf-8").strip() not in
+            {"BladeCraft isolated test instance", "BladeCraft isolated production instance"}
+            or world.resolve() != world or not (world / "level.dat").is_file()
+            or not (world / "datapacks" / "bladecraft-lab.zip").is_file()):
+        raise RuntimeError("Combat checks require the marked production instance and existing BladeCraft Lab")
+    companion = ROOT / "build" / "lab" / "bladecraft-lab-client.jar"
+    if not companion.is_file():
+        raise RuntimeError("Build remapLabClientJar first")
+    return [f"-Dfabric.addMods={companion}", f"-Dbladecraft.lab.autorun={mode}"], [
+        "--quickPlaySingleplayer", world.name]
+
+
+def launch(combat_checks=False, combat_mode="poses"):
+    extra_jvm, quick_play = combat_check_args(combat_mode) if combat_checks else ([], [])
     data = json.loads((INSTANCE / "launch.json").read_text(encoding="utf-8"))
     java = shutil.which("java")
     if not java:
@@ -246,13 +263,13 @@ def launch():
     offline_id = str(uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:BladeCraftTest").digest(), version=3))
     cp = os.pathsep.join(str(INSTANCE / p) for p in data["classpath"])
     jvm = [x for x in data["jvm"] if isinstance(x, str)]
-    command = [java, "-Xmx2G", *jvm, f"-Djava.library.path={natives}",
+    command = [java, "-Xmx2G", *jvm, *extra_jvm, f"-Djava.library.path={natives}",
                f"-Djna.tmpdir={natives}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}",
                "-cp", cp, data["main"], "--username", "BladeCraftTest",
                "--version", f"fabric-{MC}", "--gameDir", str(INSTANCE),
                "--assetsDir", str(INSTANCE / "assets"), "--assetIndex", data["assetIndex"],
                "--uuid", offline_id, "--accessToken", "0", "--userType", "legacy",
-               "--versionType", "release"]
+               "--versionType", "release", *quick_play]
     subprocess.run(command, cwd=INSTANCE, check=True)
 
 
@@ -261,6 +278,8 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=["prepare", "install", "research-mods", "lab", "launch"])
     parser.add_argument("--environment", choices=["production", "research"], default="production")
     parser.add_argument("--world")
+    parser.add_argument("--combat-checks", action="store_true", help="Load the optional in-game Test Lab checks")
+    parser.add_argument("--combat-mode", choices=["poses", "blade", "watch"], default="poses")
     args = parser.parse_args()
     ENVIRONMENT = args.environment
     LOADER = RESEARCH_LOADER if ENVIRONMENT == "research" else "0.16.10"
@@ -276,4 +295,4 @@ if __name__ == "__main__":
             parser.error("lab requires --world")
         install_lab(args.world)
     else:
-        launch()
+        launch(args.combat_checks, args.combat_mode)

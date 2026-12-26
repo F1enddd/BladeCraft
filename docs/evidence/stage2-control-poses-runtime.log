@@ -1,0 +1,12 @@
+[03:05:16] [Render thread/INFO]: BladeCraft client initialized
+[03:05:27] [Render thread/INFO]: BC-LAB start poses bc-1798322727860- yaw=-180.0 pitch=25.0 grip=ONE_HANDED
+[03:05:28] [Render thread/INFO]: BC-LAB stroke horizontal-0 axis=Vec3[x=0.9987874985383468, y=0.00896590836674524, z=0.04840604560043209] expected=Vec3[x=1.0, y=0.0, z=0.0] alignment=0.9987874985383468 support=0.0 weight=1.0
+[03:05:29] [Render thread/INFO]: BC-LAB stroke vertical-0 axis=Vec3[x=0.3112430788454749, y=0.8479036844593427, z=0.4291702316692767] expected=Vec3[x=0.0, y=0.9063077870366499, z=0.42261826174069944] alignment=0.9498368891814919 support=0.0 weight=1.0
+[03:05:29] [Render thread/INFO]: BC-LAB stroke diagonal-0 axis=Vec3[x=0.6954984407732738, y=0.644259342351048, z=0.31813804971323384] expected=Vec3[x=0.7071067811865476, y=0.6408563820557885, z=0.2988362387301199] alignment=0.9997405531934254 support=0.0 weight=1.0
+[03:05:31] [Render thread/INFO]: BC-LAB FIRST_PERSON ONE_HANDED frames=418 peak=1.7317450698900567 yaw=-180.0 pitch=25.0 restored=true
+[03:05:35] [Render thread/INFO]: BC-LAB FIRST_PERSON TWO_HANDED frames=443 peak=1.7042356893702169 yaw=-180.0 pitch=25.0 restored=true
+[03:05:39] [Render thread/INFO]: BC-LAB THIRD_PERSON_FRONT ONE_HANDED frames=442 peak=1.739966270827118 yaw=-180.0 pitch=25.0 restored=true
+[03:05:43] [Render thread/INFO]: BC-LAB THIRD_PERSON_FRONT TWO_HANDED frames=442 peak=1.7042630479613081 yaw=-180.0 pitch=25.0 restored=true
+[03:05:48] [Render thread/INFO]: BC-LAB THIRD_PERSON_BACK ONE_HANDED frames=442 peak=1.7399664107793766 yaw=-180.0 pitch=25.0 restored=true
+[03:05:52] [Render thread/INFO]: BC-LAB THIRD_PERSON_BACK TWO_HANDED frames=443 peak=1.70426304845954 yaw=-180.0 pitch=25.0 restored=true
+[03:05:52] [Render thread/INFO]: BC-LAB poses PASS ticks=492 down=6 up=6 moves=72 heldTicks=288 yaw=-180.0 pitch=25.0 swing=false mining=false

@@ -9,6 +9,9 @@
     "MinecraftMixin",
     "ServerLevelMixin",
     "PlayerModelMixin",
+    "PlayerItemInHandLayerMixin",
+    "PlayerRendererMixin",
+    "HumanoidArmorLayerMixin",
     "ModelPartAccessor"
   ],
   "injectors": { "defaultRequire": 1 }

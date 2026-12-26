@@ -1,16 +1,21 @@
 package dev.bladecraft.combat;
 
-/** Deterministic 3:1 integrated-server time dilation used while planning and executing Blade Mode. */
+import java.util.concurrent.atomic.AtomicLong;
+
+/** Freezes integrated-server world ticks during the ten-second Blade Mode recording window. */
 public final class WorldTimeScale {
-    private static final int DIVISOR = 3;
-    private int counter;
+    private static final AtomicLong WORLD_TICKS = new AtomicLong();
+    private static final AtomicLong FROZEN_TICKS = new AtomicLong();
 
     public boolean shouldTick(BladeMode.Phase phase) {
-        if (phase != BladeMode.Phase.PLANNING && phase != BladeMode.Phase.EXECUTING) {
-            counter = 0;
-            return true;
+        if (phase == BladeMode.Phase.PLANNING) {
+            FROZEN_TICKS.incrementAndGet();
+            return false;
         }
-        counter = (counter + 1) % DIVISOR;
-        return counter == 0;
+        WORLD_TICKS.incrementAndGet();
+        return true;
     }
+
+    public static long worldTickCount() { return WORLD_TICKS.get(); }
+    public static long frozenTickCount() { return FROZEN_TICKS.get(); }
 }

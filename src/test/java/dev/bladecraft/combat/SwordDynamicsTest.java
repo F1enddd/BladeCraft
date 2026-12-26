@@ -28,6 +28,94 @@ class SwordDynamicsTest {
         assertTrue(two.position().subtract(new Vec3(.35, -.25, .55)).length() < one.position().subtract(new Vec3(.35, -.25, .55)).length());
     }
 
+    @Test void quickMouseMotionIsDecisiveWithoutTeleportingAndTurnsTheBladeOverSeveralTicks() {
+        WeaponController quick = new WeaponController();
+        WeaponController gentle = new WeaponController();
+        quick.acceptInput(true, true, 35, 0);
+        gentle.acceptInput(true, true, 2, 0);
+        quick.step(.05);
+        gentle.step(.05);
+        assertTrue(quick.dynamics().position().subtract(SwordDynamics.GUARD).length()
+                > 2 * gentle.dynamics().position().subtract(SwordDynamics.GUARD).length());
+        assertTrue(quick.dynamics().position().subtract(SwordDynamics.GUARD).length() < .25,
+                "one mouse sample must not teleport the grip across the arm span");
+
+        PlayerSpace frame = new PlayerSpace(Vec3.ZERO, 0, 0, 0, 1.62, 1, false, false, false);
+        Vec3 initialAxis = WeaponTransform.from(frame, quick.dynamics().pose(), Vec3.ZERO, 0).axis();
+        var quickAxis = WeaponTransform.from(frame, quick.dynamics().pose(), quick.dynamics().velocity(),
+                quick.strokeDirection(), 0).axis();
+        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) > initialAxis.dot(new Vec3(1, 0, 0)));
+        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) < .98,
+                "first render step must turn toward the stroke without snapping to it");
+        for (int i = 0; i < 2; i++) {
+            quick.acceptInput(true, true, 0, 0);
+            quick.step(.05);
+        }
+        quickAxis = WeaponTransform.from(frame, quick.dynamics().pose(), quick.dynamics().velocity(),
+                quick.strokeDirection(), 0).axis();
+        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) > .98,
+                "a sharp flick should complete its turn within two ticks");
+
+        quick.acceptInput(true, true, 0, -28);
+        quick.step(.05);
+        assertTrue(Math.abs(quick.targetRotation().z() - SwordDynamics.GUARD_ROTATION.z()) < .25,
+                "a sudden change of direction must not roll the blade edge-on");
+    }
+
+    @Test void aSharpMouseImpulseDoesNotMakeTheSwordOscillateAroundItsTarget() {
+        SwordDynamics dynamics = new SwordDynamics();
+        dynamics.setControlled(true);
+        dynamics.addMouseImpulse(new Vec3(1, 0, 0));
+        Vec3 target = new Vec3(.50, SwordDynamics.GUARD.y(), SwordDynamics.GUARD.z());
+        int velocityReversals = 0;
+        boolean wasMovingRight = true;
+        for (int i = 0; i < 240; i++) {
+            dynamics.step(target, SwordDynamics.GUARD_ROTATION, 1.0 / 120);
+            double vx = dynamics.velocity().x();
+            if (wasMovingRight && vx < -.015) {
+                velocityReversals++;
+                wasMovingRight = false;
+            } else if (!wasMovingRight && vx > .015) {
+                velocityReversals++;
+                wasMovingRight = true;
+            }
+        }
+        assertTrue(velocityReversals <= 1,
+                "the damped hand should settle without repeated back-and-forth corrections");
+    }
+
+    @Test void diagonalStrokeTurnsBladePointAlongTheMouseMovement() {
+        PlayerSpace frame = new PlayerSpace(Vec3.ZERO, 0, 0, 0, 1.62, 1, false, false, false);
+        var pose = new BladeMode.Pose(SwordDynamics.GUARD, SwordDynamics.GUARD_ROTATION);
+        Vec3 still = WeaponTransform.from(frame, pose, Vec3.ZERO, 0).axis();
+        Vec3 diagonal = WeaponTransform.from(frame, pose, new Vec3(6, 6, 0), 0).axis();
+        assertTrue(diagonal.x() > 0 && diagonal.y() > 0, diagonal::toString);
+        assertTrue(diagonal.dot(new Vec3(1, 1, 0).normalized()) > still.dot(new Vec3(1, 1, 0).normalized()));
+        assertTrue(diagonal.dot(new Vec3(1, 1, 0).normalized()) > .98, diagonal::toString);
+    }
+
+    @Test void horizontalVerticalAndDiagonalMouseMovesTurnTowardTheirMatchingStrikeDirection() {
+        PlayerSpace frame = new PlayerSpace(Vec3.ZERO, 0, 0, 0, 1.62, 1, false, false, false);
+        BladeMode.Pose pose = new SwordDynamics().pose();
+        for (Vec3 pixels : new Vec3[]{new Vec3(24, 0, 0), new Vec3(0, -24, 0),
+                new Vec3(24, -24, 0), new Vec3(-24, 0, 0), new Vec3(0, 24, 0)}) {
+            WeaponController controller = new WeaponController();
+            Vec3 baseline = WeaponTransform.from(frame, pose, Vec3.ZERO, 0).axis();
+            controller.acceptInput(true, true, pixels.x(), pixels.y());
+            Vec3 expected = new Vec3(pixels.x(), -pixels.y(), 0).normalized();
+            controller.step(.05);
+            Vec3 first = WeaponTransform.from(frame, pose, Vec3.ZERO, controller.strokeDirection(), 0).axis();
+            assertTrue(first.dot(expected) > baseline.dot(expected), () -> pixels + " did not turn toward " + expected);
+            assertTrue(first.dot(expected) < .99, () -> pixels + " snapped to " + expected);
+            for (int i = 0; i < 2; i++) {
+                controller.acceptInput(true, true, 0, 0);
+                controller.step(.05);
+            }
+            Vec3 actual = WeaponTransform.from(frame, pose, Vec3.ZERO, controller.strokeDirection(), 0).axis();
+            assertTrue(actual.dot(expected) > .99, () -> pixels + " produced " + actual);
+        }
+    }
+
     @Test void wallResponseRemovesInwardVelocity() {
         SwordDynamics d = new SwordDynamics();
         d.setControlled(true);
@@ -80,17 +168,58 @@ class SwordDynamicsTest {
 
     @Test void bladeModeRecordsOrderedSegmentsAndPlaysBackQuickly() {
         BladeMode mode = new BladeMode();
-        mode.begin();
+        mode.begin(new BladeMode.Pose(Vec3.ZERO, Vec3.ZERO));
         mode.record(new BladeMode.Pose(Vec3.ZERO, Vec3.ZERO));
         mode.record(new BladeMode.Pose(new Vec3(.2, 0, 0), Vec3.ZERO));
         mode.record(new BladeMode.Pose(new Vec3(.4, 0, 0), new Vec3(0, .3, 0)));
+        assertEquals(2, mode.path().size(), "straight movement stays a single preview segment");
         mode.finish();
         assertEquals(BladeMode.Phase.EXECUTING, mode.phase());
         assertEquals(new Vec3(.0, 0, 0), mode.next().position());
         mode.next();
-        assertEquals(BladeMode.Phase.EXECUTING, mode.phase());
-        mode.next();
         assertEquals(BladeMode.Phase.RECOVERY, mode.phase());
+    }
+
+    @Test void bladeModeAddsOnlySharpDirectionChangesAsStraightPreviewCorners() {
+        BladeMode mode = new BladeMode();
+        mode.begin(new BladeMode.Pose(Vec3.ZERO, Vec3.ZERO));
+        mode.record(pose(.2, 0));
+        mode.record(pose(.4, .02));
+        mode.record(pose(.6, .05));
+        assertEquals(2, mode.path().size(), "gradual direction changes are simplified");
+        mode.record(pose(.6, .4));
+        assertEquals(3, mode.path().size(), "a sudden turn creates a corner");
+        mode.record(pose(.6, .8));
+        assertEquals(3, mode.path().size(), "the new straight run extends to its endpoint");
+        mode.record(pose(.25, .8));
+        assertEquals(4, mode.path().size(), "a reversal creates the next corner");
+        assertEquals(new Vec3(.6, .05, 0), mode.path().get(1).position());
+        assertEquals(new Vec3(.6, .8, 0), mode.path().get(2).position());
+    }
+
+    @Test void bladeModeRecordsMoreThanEightStrikesForTenSecondsThenStartsPlayback() {
+        BladeMode mode = new BladeMode();
+        mode.begin(pose(0, 0));
+        mode.record(pose(.2, 0));
+        for (int i = 0; i < 12; i++) {
+            double x = .2 + (i % 2 == 0 ? 0 : .2);
+            double y = (i % 2 == 0 ? .2 : .2 * i);
+            mode.record(pose(x, y));
+            mode.record(pose(x, y + .2));
+        }
+        assertEquals(BladeMode.Phase.PLANNING, mode.phase(), "path length must not end the ten-second window early");
+        assertTrue(mode.path().size() > 8, "the recording window must preserve a long strike sequence");
+        for (int i = 0; i < BladeMode.PLANNING_TICKS - 1; i++) mode.tick();
+        assertEquals(BladeMode.Phase.PLANNING, mode.phase());
+        assertEquals(1, mode.planningTicksRemaining());
+        mode.tick();
+        assertEquals(BladeMode.Phase.EXECUTING, mode.phase());
+        assertEquals(0, mode.planningTicksRemaining());
+        assertNotNull(mode.next(), "recording automatically starts ordered playback at ten seconds");
+    }
+
+    private static BladeMode.Pose pose(double x, double y) {
+        return new BladeMode.Pose(new Vec3(x, y, 0), Vec3.ZERO);
     }
 
     @Test void bladeModeRecordsWristRotationChangesAsSegments() {

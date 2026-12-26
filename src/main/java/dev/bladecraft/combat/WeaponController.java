@@ -2,11 +2,27 @@ package dev.bladecraft.combat;
 
 /** Platform-independent input adapter; tests can inject held-button and mouse events without desktop input. */
 public final class WeaponController {
+    private static final double STROKE_TURN_RATE = 9.0;
+    private static final double STROKE_ACQUIRE_SECONDS = .15;
+    private static final double STROKE_HOLD_SECONDS = .15;
+    private static final double STROKE_RELEASE_SECONDS = .20;
     private final SwordDynamics dynamics = new SwordDynamics();
-    private Vec3 target = new Vec3(.35, -.25, .55);
-    private Vec3 targetRotation = new Vec3(-.2, 0, .1);
+    private Vec3 target = SwordDynamics.GUARD;
+    private Vec3 targetRotation = SwordDynamics.GUARD_ROTATION;
+    private Vec3 strokeDirection = Vec3.ZERO;
+    private Vec3 previousStrokeDirection = Vec3.ZERO;
+    private Vec3 strokeTarget = Vec3.ZERO;
+    private double strokeStrength;
+    private double strokeTargetStrength;
+    private double strokeHold;
 
     public SwordDynamics dynamics() { return dynamics; }
+    public Vec3 targetRotation() { return targetRotation; }
+    public Vec3 strokeDirection() { return strokeDirection; }
+    /** Interpolates the low-rate controller sample for every rendered frame. */
+    public Vec3 renderStrokeDirection(double partialTick) {
+        return previousStrokeDirection.lerp(strokeDirection, Math.clamp(partialTick, 0, 1));
+    }
     public void setGrip(Grip grip) { dynamics.setGrip(grip); }
 
     public void acceptInput(boolean attackHeld, boolean swordInMainHand, double mouseDx, double mouseDy) {
@@ -15,18 +31,76 @@ public final class WeaponController {
             targetRotation = dynamics.rotation();
         }
         dynamics.setControlled(attackHeld && swordInMainHand);
-        if (!dynamics.isControlled()) return;
-        target = SwordDynamics.softJointTarget(target.add(new Vec3(mouseDx * .018, -mouseDy * .018, 0)).clampLength(1.45));
-        targetRotation = SwordDynamics.softAngleTarget(targetRotation.add(new Vec3(-mouseDy * .035, mouseDx * .035, mouseDx * .018)));
+        if (!dynamics.isControlled()) {
+            strokeHold = 0;
+            return;
+        }
+        double mouseLength = Math.hypot(mouseDx, mouseDy);
+        if (mouseLength > .01) {
+            strokeTarget = new Vec3(mouseDx, -mouseDy, 0).multiply(1.0 / mouseLength);
+            strokeTargetStrength = Math.clamp(mouseLength / 24.0, 0, 1);
+            strokeHold = STROKE_HOLD_SECONDS;
+            dynamics.addMouseImpulse(new Vec3(mouseDx * .028, -mouseDy * .028, 0));
+        }
+        target = SwordDynamics.softJointTarget(target.add(new Vec3(mouseDx * .012, -mouseDy * .012, 0)).clampLength(1.45));
+        targetRotation = SwordDynamics.softAngleTarget(targetRotation.add(
+                new Vec3(-mouseDy * .02, mouseDx * .02, mouseDx * .0015)));
     }
 
     public void drive(BladeMode.Pose pose) {
+        clearStrokeDirection();
         dynamics.setControlled(true);
         target = pose.position();
         targetRotation = pose.rotation();
     }
 
     public void step(double deltaSeconds) {
+        previousStrokeDirection = strokeDirection;
+        advanceStroke(deltaSeconds);
         dynamics.step(target, targetRotation, deltaSeconds);
     }
+
+    private void advanceStroke(double deltaSeconds) {
+        if (!(deltaSeconds > 0) || !Double.isFinite(deltaSeconds)) return;
+        if (strokeHold > 0) {
+            strokeHold = Math.max(0, strokeHold - deltaSeconds);
+            if (strokeDirection.lengthSquared() < 1e-8) {
+                strokeDirection = strokeTarget.multiply(Math.min(strokeTargetStrength, deltaSeconds / STROKE_ACQUIRE_SECONDS));
+            } else {
+                Vec3 heading = strokeDirection.normalized();
+                double dot = Math.clamp(heading.dot(strokeTarget), -1, 1);
+                double angle = Math.acos(dot);
+                double turn = Math.min(angle, STROKE_TURN_RATE * deltaSeconds);
+                if (angle > 1e-8) {
+                    double fraction = turn / angle;
+                    heading = heading.lerp(strokeTarget, fraction).normalized();
+                }
+                strokeStrength = Math.min(strokeTargetStrength,
+                        strokeStrength + deltaSeconds / STROKE_ACQUIRE_SECONDS);
+                strokeDirection = heading.multiply(strokeStrength);
+            }
+            if (strokeDirection.lengthSquared() < 1e-8 && strokeTarget.lengthSquared() > 0) {
+                strokeStrength = Math.min(strokeTargetStrength, deltaSeconds / STROKE_ACQUIRE_SECONDS);
+                strokeDirection = strokeTarget.multiply(strokeStrength);
+            } else if (strokeDirection.lengthSquared() > 1e-8) {
+                strokeStrength = strokeDirection.length();
+            }
+        } else if (strokeStrength > 0) {
+            strokeStrength = Math.max(0, strokeStrength - deltaSeconds / STROKE_RELEASE_SECONDS);
+            strokeDirection = strokeDirection.normalized().multiply(strokeStrength);
+        }
+        if (strokeStrength == 0) {
+            strokeDirection = Vec3.ZERO;
+            strokeTarget = Vec3.ZERO;
+            strokeTargetStrength = 0;
+        }
+    }
+
+    public void clearStrokeDirection() {
+        strokeDirection = Vec3.ZERO;
+        previousStrokeDirection = Vec3.ZERO;
+        strokeTarget = Vec3.ZERO;
+        strokeStrength = strokeTargetStrength = strokeHold = 0;
+    }
+
 }

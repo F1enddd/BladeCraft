@@ -1,12 +1,13 @@
 package dev.bladecraft.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.bladecraft.combat.SwordDynamics;
+import dev.bladecraft.combat.CombatInput;
+import dev.bladecraft.render.BladeRenderer;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.MultiBufferSource.BufferSource;
-import net.minecraft.client.player.LocalPlayer;
-import org.joml.Quaternionf;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,21 +15,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ItemInHandRenderer.class)
 abstract class ItemInHandRendererMixin {
-    @Inject(method = "renderHandsWithItems", at = @At("HEAD"))
-    private void bladecraft$pose(float partialTick, PoseStack pose, BufferSource buffers,
-                                 LocalPlayer player, int light, CallbackInfo ci) {
-        SwordDynamics state = dev.bladecraft.combat.CombatInput.current();
-        if (state == null || !state.isControlled()) return;
-        pose.pushPose();
-        pose.translate(state.position().x() - .35, state.position().y() + .25, state.position().z() - .55);
-        pose.mulPose(new Quaternionf().rotateXYZ((float) state.rotation().x(),
-                (float) state.rotation().y(), (float) state.rotation().z()));
-    }
-
-    @Inject(method = "renderHandsWithItems", at = @At("RETURN"))
-    private void bladecraft$restore(float partialTick, PoseStack pose, BufferSource buffers,
-                                    LocalPlayer player, int light, CallbackInfo ci) {
-        SwordDynamics state = dev.bladecraft.combat.CombatInput.current();
-        if (state != null && state.isControlled()) pose.popPose();
+    @Inject(method = "renderArmWithItem", at = @At("HEAD"), cancellable = true)
+    private void bladecraft$renderArm(AbstractClientPlayer player, float partialTick, float pitch,
+                                     InteractionHand hand, float swing, ItemStack item, float equip,
+                                     PoseStack stack, MultiBufferSource buffers, int light, CallbackInfo ci) {
+        var view = CombatInput.view(player, partialTick);
+        if (view == null) return;
+        if (hand == InteractionHand.MAIN_HAND) {
+            BladeRenderer.firstPerson(player, view, equip, stack, buffers, light);
+            ci.cancel();
+        } else if (view.pose().support() > 0) {
+            ci.cancel();
+        }
     }
 }

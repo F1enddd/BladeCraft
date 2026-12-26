@@ -1,0 +1,9 @@
+[03:03:53] [Render thread/INFO]: BladeCraft client initialized
+[03:04:05] [Render thread/INFO]: BC-LAB start blade bc-1798322645450- yaw=-180.0 pitch=25.0 grip=ONE_HANDED
+[03:04:05] [Render thread/INFO]: BC-LAB blade toggle result=PLANNING
+[03:04:05] [Render thread/INFO]: BC-LAB blade started phase=PLANNING rawPhase=PLANNING controlled=false
+[03:04:15] [Render thread/INFO]: BC-LAB blade recording phase=PLANNING rawPhase=PLANNING remaining=1 poses=18 controlled=true frozenWorldTicks=594 allowedWorldTicks=0
+[03:04:15] [Render thread/INFO]: BC-LAB blade planning ticks=198 remaining=1 poses=18 frozenWorldTicks=594 allowedWorldTicks=0
+[03:04:15] [Render thread/INFO]: BC-LAB blade playback phase=EXECUTING poses=18
+[03:04:18] [Render thread/INFO]: BC-LAB blade recovery phase=READY poses=18
+[03:04:18] [Render thread/INFO]: BC-LAB blade PASS ticks=260 down=1 up=1 moves=18 heldTicks=216 yaw=-180.0 pitch=25.0 swing=false mining=false

@@ -3,10 +3,12 @@ package dev.bladecraft.combat;
 /** Fixed-step inertial controller in the player's local frame. Angles are radians. */
 public final class SwordDynamics {
     public static final double STEP = 1.0 / 120.0;
-    private static final double MAX_SPEED = 7.5;
-    private static final double MAX_ACCELERATION = 32.0;
-    private static final double MAX_ANGULAR_SPEED = 14.0;
-    private static final double MAX_ANGULAR_ACCELERATION = 70.0;
+    public static final Vec3 GUARD = new Vec3(.35, -.25, .55);
+    public static final Vec3 GUARD_ROTATION = new Vec3(-.2, 0, .1);
+    private static final double MAX_SPEED = 10.0;
+    private static final double MAX_ACCELERATION = 90.0;
+    private static final double MAX_ANGULAR_SPEED = 24.0;
+    private static final double MAX_ANGULAR_ACCELERATION = 210.0;
     private static final double MAX_REACH = 1.55;
     private static final Vec3 JOINT_MIN = new Vec3(-0.88, -0.82, 0.08);
     private static final Vec3 JOINT_MAX = new Vec3(0.94, 0.68, 1.36);
@@ -15,9 +17,9 @@ public final class SwordDynamics {
     private static final Vec3 ANGLE_MAX = new Vec3(1.35, 1.55, 1.2);
     private static final double ANGLE_MARGIN = 0.12;
 
-    private Vec3 position = new Vec3(0.35, -0.25, 0.55);
+    private Vec3 position = GUARD;
     private Vec3 velocity = Vec3.ZERO;
-    private Vec3 rotation = new Vec3(-0.2, 0.0, 0.1);
+    private Vec3 rotation = GUARD_ROTATION;
     private Vec3 angularVelocity = Vec3.ZERO;
     private Grip grip = Grip.ONE_HANDED;
     private boolean controlled;
@@ -30,18 +32,35 @@ public final class SwordDynamics {
     public Vec3 velocity() { return velocity; }
     public Vec3 rotation() { return rotation; }
     public Vec3 angularVelocity() { return angularVelocity; }
+    public BladeMode.Pose pose() { return new BladeMode.Pose(position, rotation); }
+
+    public void reset() {
+        controlled = false;
+        position = GUARD;
+        rotation = GUARD_ROTATION;
+        velocity = angularVelocity = Vec3.ZERO;
+    }
+
+    /** A mouse sample adds bounded momentum; the controller still integrates the resulting motion. */
+    public void addMouseImpulse(Vec3 deltaVelocity) {
+        if (controlled) velocity = velocity.add(deltaVelocity).clampLength(MAX_SPEED / grip.inertia);
+    }
 
     /** Target is clamped in player-local coordinates. Invalid delta times are ignored. */
     public void step(Vec3 target, Vec3 targetRotation, double deltaSeconds) {
         if (!(deltaSeconds > 0) || !Double.isFinite(deltaSeconds)) return;
         int steps = Math.max(1, (int) Math.ceil(deltaSeconds / STEP));
         double dt = Math.min(deltaSeconds / steps, STEP);
-        Vec3 rest = new Vec3(0.35, -0.25, 0.55);
-        Vec3 desired = controlled ? softJointTarget(target.clampLength(MAX_REACH)) : rest;
-        Vec3 desiredRotation = controlled ? softAngleTarget(targetRotation) : new Vec3(-0.2, 0.0, 0.1);
+        Vec3 desired = controlled ? softJointTarget(target.clampLength(MAX_REACH)) : GUARD;
+        Vec3 desiredRotation = controlled ? softAngleTarget(targetRotation) : GUARD_ROTATION;
+        double positionStiffness = 20 * grip.returnStrength / grip.inertia;
+        double positionDamping = 2 * Math.sqrt(positionStiffness);
+        double rotationStiffness = 24 * grip.returnStrength / grip.inertia;
+        double rotationDamping = 2 * Math.sqrt(rotationStiffness);
         for (int i = 0; i < steps; i++) {
-            Vec3 accel = desired.subtract(position).multiply(20 * grip.returnStrength)
-                    .subtract(velocity.multiply(6.5)).clampLength(MAX_ACCELERATION * grip.acceleration / grip.inertia);
+            Vec3 accel = desired.subtract(position).multiply(positionStiffness)
+                    .subtract(velocity.multiply(positionDamping))
+                    .clampLength(MAX_ACCELERATION * grip.acceleration / grip.inertia);
             velocity = velocity.add(accel.multiply(dt)).clampLength(MAX_SPEED / grip.inertia);
             position = position.add(velocity.multiply(dt));
             position = constrainJoints(position);
@@ -51,8 +70,9 @@ public final class SwordDynamics {
                 double outward = velocity.dot(radial);
                 if (outward > 0) velocity = velocity.subtract(radial.multiply(outward));
             }
-            Vec3 torque = desiredRotation.subtract(rotation).multiply(24 * grip.returnStrength)
-                    .subtract(angularVelocity.multiply(7.0)).clampLength(MAX_ANGULAR_ACCELERATION * grip.acceleration);
+            Vec3 torque = desiredRotation.subtract(rotation).multiply(rotationStiffness)
+                    .subtract(angularVelocity.multiply(rotationDamping))
+                    .clampLength(MAX_ANGULAR_ACCELERATION * grip.acceleration);
             angularVelocity = angularVelocity.add(torque.multiply(dt)).clampLength(MAX_ANGULAR_SPEED / grip.inertia);
             rotation = rotation.add(angularVelocity.multiply(dt));
             rotation = constrainAngles(rotation);

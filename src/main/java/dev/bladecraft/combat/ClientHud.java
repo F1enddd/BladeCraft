@@ -20,7 +20,11 @@ public final class ClientHud {
             graphics.fill(6, 6, 10, 10, color);
             String grip = sword.grip() == Grip.ONE_HANDED ? "1H" : "2H";
             String impact = assessment.eligible() ? assessment.severity().name() : "—";
-            graphics.drawString(mc.font, "BladeCraft " + grip + "  " + CombatInput.currentBladeMode() + "  " + impact,
+            BladeMode.Phase phase = CombatInput.currentBladeMode();
+            String mode = phase == BladeMode.Phase.PLANNING
+                    ? String.format(java.util.Locale.ROOT, "PLANNING %.1fs / %d", CombatInput.bladePlanningTicksRemaining() / 20.0,
+                    CombatInput.bladePoseCount()) : phase.name();
+            graphics.drawString(mc.font, "BladeCraft " + grip + "  " + mode + "  " + impact,
                     14, 6, 0xFFFFFF, true);
         });
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {

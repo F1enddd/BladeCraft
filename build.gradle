@@ -30,6 +30,26 @@ processResources {
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 test { useJUnitPlatform() }
+// An opt-in companion for the existing Test Lab. Never package it with the player mod.
+sourceSets {
+    labClient {
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+tasks.register('labClientJar', Jar) {
+    from sourceSets.labClient.output
+    archiveFileName = 'bladecraft-lab-dev.jar'
+    destinationDirectory = layout.buildDirectory.dir('lab')
+}
+tasks.register('remapLabClientJar', net.fabricmc.loom.task.RemapJarTask) {
+    dependsOn tasks.named('labClientJar')
+    inputFile.set(tasks.named('labClientJar', Jar).flatMap { it.archiveFile })
+    archiveFileName = 'bladecraft-lab-client.jar'
+    destinationDirectory = layout.buildDirectory.dir('lab')
+    addNestedDependencies = false
+    classpath.from(sourceSets.labClient.compileClasspath)
+}
 tasks.register('labPack', Zip) {
     from 'test-lab/pack'
     archiveFileName = 'bladecraft-lab.zip'
@@ -47,6 +67,8 @@ tasks.register('verifyProductionJar') {
             assert zip.getEntry('fabric.mod.json') != null
             assert zip.getEntry('dev/bladecraft/BladeCraftClient.class') != null
             assert zip.getEntry('bladecraft.mixins.json') != null
+            assert zip.getEntry('dev/bladecraft/lab/LabClient.class') == null
+            assert zip.getEntry('bladecraft-lab.mixins.json') == null
             assert zip.getEntry('assets/bladecraft/lang/en_us.json') != null
             assert zip.getEntry('assets/bladecraft/lang/ru_ru.json') != null
             def metadata = new groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry('fabric.mod.json')))
@@ -56,4 +78,4 @@ tasks.register('verifyProductionJar') {
         }
     }
 }
-check.dependsOn tasks.named('labPack'), tasks.named('labCheck'), tasks.named('verifyProductionJar')
+check.dependsOn tasks.named('labPack'), tasks.named('labCheck'), tasks.named('verifyProductionJar'), tasks.named('remapLabClientJar')
