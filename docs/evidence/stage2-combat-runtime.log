@@ -1,0 +1,5 @@
+[03:21:24] [Render thread/INFO]: BladeCraft client initialized
+[03:21:40] [Render thread/INFO]: BC-LAB start combat bc-1798323700473- yaw=-183.6 pitch=-10.4000025 grip=ONE_HANDED
+[03:21:41] [Render thread/INFO]: BC-LAB combat target id=180 health=20.0 position=(12.800048828125, 101.0, 8.199951171875)
+[03:21:44] [Render thread/INFO]: BC-LAB combat targetHealth=5.12 startHealth=20.0 attackPackets=3 heldTicks=38 yaw=-181.35 pitch=6.900001
+[03:21:44] [Render thread/INFO]: BC-LAB combat PASS ticks=80 down=1 up=1 moves=4 heldTicks=38 yaw=-181.35 pitch=6.900001 swing=false mining=false

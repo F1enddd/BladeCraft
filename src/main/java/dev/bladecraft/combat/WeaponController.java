@@ -7,6 +7,7 @@ public final class WeaponController {
     private static final double STROKE_HOLD_SECONDS = .15;
     private static final double STROKE_RELEASE_SECONDS = .20;
     private final SwordDynamics dynamics = new SwordDynamics();
+    private final MouseMotionFilter mouseFilter = new MouseMotionFilter();
     private Vec3 target = SwordDynamics.GUARD;
     private Vec3 targetRotation = SwordDynamics.GUARD_ROTATION;
     private Vec3 strokeDirection = Vec3.ZERO;
@@ -33,12 +34,17 @@ public final class WeaponController {
         dynamics.setControlled(attackHeld && swordInMainHand);
         if (!dynamics.isControlled()) {
             strokeHold = 0;
+            mouseFilter.reset();
             return;
         }
+        double rawMouseLength = Math.hypot(mouseDx, mouseDy);
+        MouseMotionFilter.Motion motion = mouseFilter.accept(mouseDx, mouseDy);
+        mouseDx = motion.x();
+        mouseDy = motion.y();
         double mouseLength = Math.hypot(mouseDx, mouseDy);
-        if (mouseLength > .01) {
+        if (rawMouseLength > MouseMotionFilter.SUBPIXEL_DEAD_ZONE && mouseLength > .01) {
             strokeTarget = new Vec3(mouseDx, -mouseDy, 0).multiply(1.0 / mouseLength);
-            strokeTargetStrength = Math.clamp(mouseLength / 24.0, 0, 1);
+            strokeTargetStrength = Math.clamp(rawMouseLength / 24.0, 0, 1);
             strokeHold = STROKE_HOLD_SECONDS;
             dynamics.addMouseImpulse(new Vec3(mouseDx * .028, -mouseDy * .028, 0));
         }
@@ -48,6 +54,7 @@ public final class WeaponController {
     }
 
     public void drive(BladeMode.Pose pose) {
+        mouseFilter.reset();
         clearStrokeDirection();
         dynamics.setControlled(true);
         target = pose.position();

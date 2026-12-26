@@ -279,7 +279,7 @@ if __name__ == "__main__":
     parser.add_argument("--environment", choices=["production", "research"], default="production")
     parser.add_argument("--world")
     parser.add_argument("--combat-checks", action="store_true", help="Load the optional in-game Test Lab checks")
-    parser.add_argument("--combat-mode", choices=["poses", "blade", "watch"], default="poses")
+    parser.add_argument("--combat-mode", choices=["poses", "blade", "watch", "wall", "combat"], default="poses")
     args = parser.parse_args()
     ENVIRONMENT = args.environment
     LOADER = RESEARCH_LOADER if ENVIRONMENT == "research" else "0.16.10"

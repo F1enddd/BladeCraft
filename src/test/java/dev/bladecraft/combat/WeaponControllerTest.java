@@ -5,6 +5,34 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WeaponControllerTest {
+    @Test void mouseFilterDampensSmallAlternatingNoiseButKeepsFastFlicksResponsive() {
+        MouseMotionFilter filter = new MouseMotionFilter();
+        double peakNoise = 0;
+        for (int i = 0; i < 30; i++) {
+            double direction = i % 2 == 0 ? 1 : -1;
+            double filtered = Math.abs(filter.accept(direction * 2, 0).x());
+            if (i >= 4) peakNoise = Math.max(peakNoise, filtered);
+        }
+        assertTrue(peakNoise < .6, "alternating sensor noise must not fully reach the weapon controller");
+
+        MouseMotionFilter.Motion flick = filter.accept(24, 0);
+        assertTrue(flick.x() > 18, "a deliberate fast flick should still respond in the current client tick");
+        filter.accept(0, 0);
+        filter.accept(0, 0);
+        MouseMotionFilter.Motion settled = filter.accept(0, 0);
+        assertTrue(Math.abs(settled.x()) < .1, "filtered motion must not keep drifting after the mouse stops");
+    }
+
+    @Test void subpixelMouseNoiseDoesNotMoveTheSword() {
+        WeaponController controller = new WeaponController();
+        for (int i = 0; i < 40; i++) {
+            controller.acceptInput(true, true, i % 2 == 0 ? .2 : -.2, i % 3 == 0 ? .1 : -.1);
+            controller.step(.05);
+        }
+        assertEquals(SwordDynamics.GUARD, controller.dynamics().position());
+        assertEquals(Vec3.ZERO, controller.dynamics().velocity());
+    }
+
     @Test void syntheticLeftButtonAndMouseTraceDrivesTheWeaponWithoutDesktopInput() {
         WeaponController controller = new WeaponController();
         Vec3 guard = controller.dynamics().position();

@@ -27,6 +27,8 @@ public final class CombatInput {
     private BladeMode.Pose previousPose = dynamics.pose();
     private Vec3 previousVelocity = Vec3.ZERO;
     private int cooldown;
+    private long blockContactCount;
+    private long attackPacketCount;
     private CombatEngine.Assessment lastAssessment = new CombatEngine.Assessment(0, CombatEngine.Severity.MINOR, false);
     private Vec3 previousHandle;
     private Vec3 previousTip;
@@ -159,6 +161,7 @@ public final class CombatInput {
                         sampleHandle.toMinecraft(), sampleTip.toMinecraft(), net.minecraft.world.level.ClipContext.Block.COLLIDER,
                         net.minecraft.world.level.ClipContext.Fluid.NONE, client.player));
                 if (block.getType() != HitResult.Type.MISS) {
+                    blockContactCount++;
                     Direction face = block.getDirection();
                     Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
                     dynamics.collide(frame.localDirection(normal), .08);
@@ -176,6 +179,7 @@ public final class CombatInput {
                 if (hit && bladeMode.phase() != BladeMode.Phase.PLANNING && cooldown == 0 && assessment.eligible()) {
                     lastAssessment = assessment;
                     if (combatEngine.applyVanillaAttack(client, entity)) {
+                        attackPacketCount++;
                         cooldown = 8;
                         break;
                     }
@@ -202,6 +206,8 @@ public final class CombatInput {
     public static CombatEngine.Assessment lastAssessment() {
         return active == null ? new CombatEngine.Assessment(0, CombatEngine.Severity.MINOR, false) : active.lastAssessment;
     }
+    public static long blockContactCount() { return active == null ? 0 : active.blockContactCount; }
+    public static long attackPacketCount() { return active == null ? 0 : active.attackPacketCount; }
     public static void registerEnchantmentModifier(CombatEngine.EnchantmentModifier modifier) {
         if (active != null) active.combatEngine.addEnchantmentModifier(modifier);
     }

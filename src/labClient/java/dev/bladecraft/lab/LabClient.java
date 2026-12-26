@@ -13,6 +13,9 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.item.SwordItem;
 import dev.bladecraft.combat.Vec3;
 import org.lwjgl.glfw.GLFW;
@@ -44,13 +47,16 @@ public final class LabClient implements ClientModInitializer {
     private double sharpAlignment;
     private long allowedTicksAtPlanningStart;
     private long frozenTicksAtPlanningStart;
+    private long blockContactsAtStart;
+    private long attackPacketsAtStart;
+    private float targetHealthAtStart;
 
     @Override public void onInitializeClient() {
         mc = Minecraft.getInstance();
         if (!Files.isRegularFile(mc.gameDirectory.toPath().resolve(".bladecraft-test-instance"))) return;
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> {
             var root = literal("bctest");
-            for (String name : new String[]{"poses", "watch", "blade"}) {
+            for (String name : new String[]{"poses", "watch", "blade", "wall", "combat"}) {
                 root.then(literal(name).executes(context -> start(name)));
             }
             dispatcher.register(root);
@@ -59,6 +65,8 @@ public final class LabClient implements ClientModInitializer {
             if (active == this) before();
             else if (!autoRequested && !autoFinished && ("poses".equals(System.getProperty("bladecraft.lab.autorun"))
                     || "blade".equals(System.getProperty("bladecraft.lab.autorun"))
+                    || "wall".equals(System.getProperty("bladecraft.lab.autorun"))
+                    || "combat".equals(System.getProperty("bladecraft.lab.autorun"))
                     || "watch".equals(System.getProperty("bladecraft.lab.autorun")))
                     && lab() && client.isWindowActive()
                     && client.screen == null && client.getOverlay() == null) {
@@ -67,7 +75,10 @@ public final class LabClient implements ClientModInitializer {
                 client.player.connection.sendCommand("function bladecraft_lab:warp/"
                         + ("poses".equals(autoMode) ? "animation" : "combat"));
                 client.player.connection.sendCommand("time set day");
-                warmup = 40;
+                if ("combat".equals(autoMode)) {
+                    client.player.connection.sendCommand("function bladecraft_lab:scenario/combat");
+                    warmup = 100;
+                } else warmup = 40;
             } else if (autoRequested && client.isWindowActive()
                     && client.screen == null && client.getOverlay() == null && lab()) {
                 if (warmup > 0) warmup--;
@@ -141,6 +152,14 @@ public final class LabClient implements ClientModInitializer {
             beforeBlade();
             return;
         }
+        if (scenario.equals("wall")) {
+            beforeWall();
+            return;
+        }
+        if (scenario.equals("combat")) {
+            beforeCombat();
+            return;
+        }
         int local = tick % CYCLE;
         int pass = tick / CYCLE;
         if (local == 0) {
@@ -199,6 +218,14 @@ public final class LabClient implements ClientModInitializer {
         }
         if (scenario.equals("blade")) {
             afterBlade();
+            return;
+        }
+        if (scenario.equals("wall")) {
+            afterWall();
+            return;
+        }
+        if (scenario.equals("combat")) {
+            afterCombat();
             return;
         }
         if (pressed != sword.isControlled() || pressed != mc.options.keyAttack.isDown()
@@ -291,6 +318,83 @@ public final class LabClient implements ClientModInitializer {
             return;
         }
         tick++;
+    }
+
+    private void beforeWall() {
+        if (tick == 0) {
+            blockContactsAtStart = CombatInput.blockContactCount();
+            mc.player.connection.sendCommand("setblock 12 101 0 minecraft:stone");
+            mc.player.connection.sendCommand("setblock 12 102 0 minecraft:stone");
+            mc.player.connection.sendCommand("tp @s 12.5 101 1.5 180 25");
+        }
+        if (tick == 30) press(true);
+        if (tick == 31) move(35, 0);
+        if (tick == 35) move(-35, 0);
+        if (tick == 39) move(0, -30);
+        if (tick == 43) move(0, 30);
+        if (tick == 60) press(false);
+        if (tick == 64) {
+            mc.player.connection.sendCommand("setblock 12 101 0 minecraft:oak_fence");
+            mc.player.connection.sendCommand("setblock 12 102 0 minecraft:air");
+        }
+    }
+
+    private void afterWall() {
+        if (tick == 75) {
+            long contacts = CombatInput.blockContactCount() - blockContactsAtStart;
+            LOG.info("BC-LAB wall contacts={} heldTicks={} yaw={} pitch={}", contacts, heldTicks,
+                    mc.player.getYRot(), mc.player.getXRot());
+            shot("wall");
+            finish(contacts > 0 && !mc.player.swinging && !mc.gameMode.isDestroying() ? "PASS" : "FAIL block contact");
+            return;
+        }
+        tick++;
+    }
+
+    private void beforeCombat() {
+        if (tick == 0) {
+            mc.player.connection.sendCommand("tp @s 12.5 101 9 180 0");
+            mc.player.connection.sendCommand("tp @e[tag=bc_lab_combat,type=minecraft:skeleton,limit=1,sort=nearest] 12.8 101 8.2");
+            mc.player.connection.sendCommand("data merge entity @e[tag=bc_lab_combat,type=minecraft:skeleton,limit=1,sort=nearest] {NoAI:1b}");
+        }
+        if (tick == 20) {
+            LivingEntity target = targetSkeleton();
+            if (target == null) {
+                finish("FAIL target skeleton missing");
+                return;
+            }
+            targetHealthAtStart = target.getHealth();
+            attackPacketsAtStart = CombatInput.attackPacketCount();
+            LOG.info("BC-LAB combat target id={} health={} position={}", target.getId(), targetHealthAtStart,
+                    target.position());
+        }
+        if (tick == 25) press(true);
+        if (tick == 26) move(35, 0);
+        if (tick == 30) move(0, -35);
+        if (tick == 34) move(-35, 0);
+        if (tick == 38) move(0, 35);
+        if (tick == 55) press(false);
+    }
+
+    private void afterCombat() {
+        if (tick == 80) {
+            LivingEntity target = targetSkeleton();
+            float health = target == null ? 0 : target.getHealth();
+            long packets = CombatInput.attackPacketCount() - attackPacketsAtStart;
+            LOG.info("BC-LAB combat targetHealth={} startHealth={} attackPackets={} heldTicks={} yaw={} pitch={}",
+                    health, targetHealthAtStart, packets, heldTicks, mc.player.getYRot(), mc.player.getXRot());
+            shot("combat");
+            finish(target != null && health < targetHealthAtStart && packets > 0 && !mc.player.swinging
+                    && !mc.gameMode.isDestroying() ? "PASS" : "FAIL no server damage");
+            return;
+        }
+        tick++;
+    }
+
+    private LivingEntity targetSkeleton() {
+        return mc.level.getEntitiesOfClass(LivingEntity.class, new AABB(11, 100, 7, 14, 104, 10),
+                entity -> entity.getType() == EntityType.SKELETON)
+                .stream().findFirst().orElse(null);
     }
 
     private void grip(Grip target) {

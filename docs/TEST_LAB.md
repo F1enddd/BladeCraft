@@ -52,6 +52,8 @@ python tools/test_instance.py launch
 |---|---|
 | `python tools/test_instance.py launch --combat-checks --combat-mode poses` | Повторяемые мышиные серии, направления ударов, оба хвата и три перспективы; лог заканчивается `poses PASS` |
 | `python tools/test_instance.py launch --combat-checks --combat-mode blade` | Запись десятисекундной последовательности, заморозка integrated server, playback и recovery; лог заканчивается `blade PASS` |
+| `python tools/test_instance.py launch --combat-checks --combat-mode wall` | Проверяет block collider у периметра и возвращает временную стену в исходное состояние |
+| `python tools/test_instance.py launch --combat-checks --combat-mode combat` | Проверяет swept-контакт и реальный серверный урон скелету стандартными attack packets |
 | `/bctest watch` | Во время удержания ЛКМ пишет нативные события мыши, захват окна, состояние меча и ориентацию камеры в `logs/latest.log` |
 
 Сценарии меняют только выделенную область и помеченные сущности. `clear` удаляет также стойки брони, поэтому восстановите их через `reset/armor`. Обычные сущности мира без метки сохраняются. Сброс зоны заменяет блоки в её пределах. Чанки принудительно загружаются на время операции.

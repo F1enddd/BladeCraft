@@ -1,111 +1,109 @@
-# Передача работы: интеграция меча, рук и анимаций
+# Передача работы: BladeCraft, этап 2
 
-## Текущая граница задачи
+Обновлено: 2026-12-27. Документ описывает состояние ветки и тестовой сборки после правки дёрганья мышиного управления. Использовать вместе с `AGENTS.md`, `BLADECRAFT_ROADMAP.md`, `docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`, `docs/TEST_PLAN.md`, `docs/TEST_LAB.md` и `prompts/02_COMBAT_BLADE_MODE.md`.
 
-Работа относится только к этапу 2 `Combat System & Blade Mode`. Этап 3 не начинать. Пользователь остановил текущую реализацию и попросил подготовить передачу оставшихся задач. Следующий исполнитель должен сначала прочитать этот документ, затем продолжить с диагностики и исправлений, не считать этап завершённым.
+## Границы задачи
 
-## Текущее состояние репозитория
+- Выполняется только этап 2 `Combat Blade Mode`. Этап 3 запрещён до прямого разрешения пользователя.
+- BladeCraft — игровая механика Minecraft Java. Код управляет виртуальным предметом, игровыми коллизиями, анимацией и уроном мобам.
+- Для игры и установки использовать только выделенную среду `%LOCALAPPDATA%/BladeCraft/test-instance`, отмеченную `.bladecraft-test-instance`. Не чистить другие каталоги и миры. При установке допускается очищать только содержимое `mods` этой среды.
+- Мир Test Lab называется `BladeCraft Lab`. Не запускать его команды в пользовательских мирах.
+- Пользователь разрешал Computer Use и команды. При этом прежняя попытка CUA не смогла надёжно выбрать окно Minecraft: вернулся кадр Яндекс Браузера, а watch-сценарий потерял фокус. Не считать нативное управление мышью проверенным, пока оно не воспроизведено и записано успешно.
+- Пожелание пользователя по тестовому оружию: выбирать нужный меч и зачарование обычной командой `/give`, отдельный выбор оружия в моде не нужен.
 
-- Ветка `master`, HEAD на момент передачи: `4251f65` (`Implement stage two combat and blade mode`); `origin/master` указывал на тот же коммит.
-- Рабочее дерево уже содержало незакоммиченные правки до остановки:
-  - изменены `src/main/java/dev/bladecraft/combat/CombatInput.java`, `src/main/java/dev/bladecraft/mixin/PlayerModelMixin.java`, `src/main/java/dev/bladecraft/mixin/ServerLevelMixin.java`;
-  - новые `WeaponController.java`, `WorldTimeScale.java`, `WeaponControllerTest.java`, `WorldTimeScaleTest.java`.
-- В текущем ходе исходники не редактировались. Сохраняй эти изменения и проверяй `git status` перед любым редактированием или staging. Не включай их в чужой коммит и не откатывай.
-- Статус `docs/PROJECT_STATUS.md` устарел относительно дерева: он указывает 15 JUnit-тестов и старый SHA-256 JAR. Предыдущий рабочий контекст сообщал о 20 JUnit и 10 Python-тестах после добавления контроллера и time scale, но в этом ходе результат заново не подтверждался. Запусти сборку и зафиксируй фактические значения.
-- `./gradlew genSources` был запущен для изучения Minecraft 1.21.1, но завершился ошибкой блокировки mapped Minecraft JAR: его держал Java PID `37816` (процесс и назначение не установлены). Не завершай этот процесс наугад. Сначала установи его командную строку/владельца или исследуй классы read-only через `javap -c -p`; повтори `genSources`, когда файл свободен.
-- Каталог сборки и установленный экземпляр: `%LOCALAPPDATA%\BladeCraft\test-instance`, Minecraft 1.21.1, Fabric Loader 0.16.10. Для установки используй `python tools/test_instance.py install`; скрипт работает только с отмеченным test instance и останавливается на неожиданных файлах в его `mods`.
-- Инвентаризация Computer Use в этом ходе увидела окно Minecraft Launcher, но не игровое окно. Перед запуском нового клиента сначала безопасно проверь, нет ли активного клиента или процесса, использующего тестовый JAR.
+## Рабочее дерево и Git
 
-## Материалы, которые следующий исполнитель обязан изучить
+До текущих изменений `HEAD` был `adceb754abc69950da6634c5f213858db1ad725f` (`Stabilize sword motion and verify Blade Mode in Test Lab`), ветка `master`, remote `origin` — `https://github.com/F1enddd/BladeCraft.git`. Все изменения этого прохода были сделаны поверх этого коммита. Проверь `git status --short`: до добавления handoff оставались незакоммиченные Stage 2 правки из нескольких проходов (Test Lab wall/combat, счётчики, фильтр ввода и документация). Не сбрасывать их и не переписывать опубликованные коммиты.
 
-1. `AGENTS.md` и `README.md`.
-2. `BLADECRAFT_ROADMAP.md`, `prompts/02_COMBAT_BLADE_MODE.md`.
-3. `docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`, `docs/TEST_PLAN.md`, `docs/TEST_LAB.md`.
-4. `src/main/java/dev/bladecraft/combat/` и `src/main/java/dev/bladecraft/mixin/` целиком, тесты в `src/test/java/dev/bladecraft/combat/`, конфигурацию `src/main/resources/bladecraft.mixins.json`.
-5. Незакоммиченный diff и последние коммиты. Не начинать с переписывания физики: `SwordDynamics`, collision, `CombatEngine` и `BladeMode` уже имеют рабочие детерминированные части.
-
-## Принятые наблюдения и диагностические гипотезы
-
-Пользователь подтвердил, что ручное управление при удержании ЛКМ работает нормально. Резкий поворот камеры наблюдался только во время автоматизации Computer Use. Поэтому не менять ручную механику камеры и не считать этот результат её дефектом. Отдельно выяснить, как Computer Use передаёт удержание кнопки и координаты курсора при захваченном GLFW-курсоре Minecraft: фокус окна, режим relative/disabled cursor, задержка между нажатием и первым движением, длительность удержания и отпускание. Если инструмент не может достоверно эмулировать относительное движение, отметить это ограничение и не выдавать неудачный drag за игровой регресс.
-
-Пользователь приложил игровые снимки:
-
-- `C:\Users\dsus2\AppData\Local\BladeCraft\test-instance\screenshots\2026-12-27_00.24.54.png`
-- `C:\Users\dsus2\AppData\Local\BladeCraft\test-instance\screenshots\2026-12-27_00.25.00.png`
-
-На обоих виден HUD BladeCraft и меч в переднем плане; видимых рук, удерживающих рукоять, не различить. В первом кадре меч расположен слева от центра. Эти снимки подтверждают визуальную проблему, но сами по себе не доказывают, в каком именно режиме перспективы они сняты, и не являются доказательством отказа ручного ввода.
-
-Предварительная карта потока:
+Production JAR и установленный экземпляр совпали по SHA-256:
 
 ```text
-MouseHandler.onMove
-  → MouseHandlerMixin копит x - xpos / y - ypos только при dynamics.isControlled()
-  → CombatInput END_CLIENT_TICK читает keyAttack и SwordItem
-  → WeaponController переводит ввод в целевую позицию/угол
-  → SwordDynamics делает fixed-step интеграцию в предполагаемом player-local frame
-  → CombatInput использует положение для world-space столкновений
-  → ItemInHandRendererMixin вносит позицию/вращение в PoseStack первого лица
-  → PlayerModelMixin отдельно меняет части модели игрока
+A4654254B63F2941377E9E86B66AA55D6293CFF11996E02B0014CC91122B945B
 ```
 
-Подтверждённое архитектурное расхождение, которое нужно устранить после сверки с исходниками Minecraft: `ItemInHandRendererMixin` сейчас применяет `SwordDynamics.position()` напрямую в `PoseStack` всего `renderHandsWithItems` как `translate(state.position().x() - .35, ... )`. Модельная позиция оружия таким образом попадает в стек, используемый камерой/первым лицом, без явной цепочки `Player Local → Camera/Hand Model → Weapon Local`. Параллельно `PlayerModelMixin` решает отдельную руку относительно жёстко заданных плеч и цели. Это объясняет риск разрыва между мечом и позой рук; не исправляй его случайным экранным X/Y/Z-смещением.
+Текущий production JAR: `build/libs/bladecraft-0.1.0.jar`. Установленный: `%LOCALAPPDATA%/BladeCraft/test-instance/mods/bladecraft-0.1.0.jar`. В тестовом `mods` также есть Fabric API; не трогать остальные каталоги экземпляра.
 
-Проверить по decompile/bytecode Minecraft 1.21.1 конкретные точки: `ItemInHandRenderer.renderHandsWithItems`, `renderArmWithItem`, `renderPlayerArm`, `HumanoidModel.translateToHand`, `PlayerModel.setupAnim`, `MouseHandler.onMove/onPress/turnPlayer`, `Minecraft.startAttack/continueAttack`. Текущие mixins: `ItemInHandRendererMixin`, `PlayerModelMixin`, `MouseHandlerMixin`, `MinecraftMixin`; точки внедрения надо сверить с настоящим 1.21.1, не предполагать поведение по именам методов.
+## Архитектура и правка дёрганья
 
-Система рук сейчас добавляет upper/forearm `ModelPart`-детей к рукам и рукавам в `PlayerModelMixin`. Она использует `ArmKinematics`, но связь кисти с реальной точкой привязки held item не оформлена отдельной моделью позы. Проверь оси и handedness по Minecraft model/player conventions: `CombatInput.worldPoint()` и `bladeAxisInWorld()` используют yaw-преобразование; исходная стойка `SwordDynamics` имеет X `+0.35`, а правое плечо в `PlayerModelMixin` задано X `+0.25`. Не меняй знаки до проверки координат модели и фактического вида в обеих перспективах.
+Путь ввода в production:
 
-Приоритет ванильной анимации тоже пока не решён полностью. `MinecraftMixin` гасит часть обычного цикла атаки при активном контроле, а `PlayerModelMixin` устанавливает модельную позу в `setupAnim` TAIL. Нужно по исходникам определить, какие ещё `swing/equip/mining` преобразования накладываются после этого. Подавлять только конфликтующие анимации и только пока Blade Control активен; после отпускания ЛКМ вернуть обычное поведение.
+1. `MouseHandlerMixin` получает относительную дельту callback мыши и отдаёт её `CombatInput`.
+2. `AttackInputState` собирает значения до client tick, проверяет удержание ЛКМ, фокус, активный мир и наличие меча.
+3. `WeaponController` переводит движение мыши в ограниченное движение хвата, вращение и направление удара.
+4. `SwordDynamics` симулирует меч фиксированными шагами, ограничивает суставной диапазон и использует критическое демпфирование.
+5. `CombatInput.view()` интерполирует физическую позу, скорость и направление удара между client ticks; renderer и IK используют общий снимок позы.
 
-## Предлагаемая структура исправления
+В последнем проходе добавлен `MouseMotionFilter` в `src/main/java/dev/bladecraft/combat/MouseMotionFilter.java`. Причина предполагаемого остаточного дрожания: малые чередующиеся дельты мыши до этого без фильтра напрямую меняли целевую позу, импульс и направление клинка. Новый адаптивный фильтр:
 
-Сохраняй границы Input → Movement → Hand Pose → Weapon Transform → Animation Controller → Rendering. Физика не должна знать о `PoseStack`, а рендер не должен менять `SwordDynamics`.
+- гасит вход ниже радиального порога 0.25 пикселя;
+- применяет alpha от 0.38 до 0.82, повышая отклик для больших быстрых движений;
+- быстро затухает, когда мышь остановилась;
+- отдаёт отфильтрованную дельту движению и импульсу;
+- сохраняет силу резкого удара по сырой, нефильтрованной величине, чтобы сглаживание шума не делало большой flick слабым;
+- сбрасывает накопленное состояние при отпускании ЛКМ/снятии управления.
 
-| Файл | Работа следующего исполнителя |
-|---|---|
-| `combat/CombatInput.java` | Оставить оркестратором Minecraft-ввода, модели, контактов и Blade Mode. Чётко обрабатывать отпускание, отсутствие меча/игрока и потерю фокуса. Не менять ручное управление камерой без воспроизводимого ручного дефекта. |
-| `combat/WeaponController.java` | Сохранить pure input-to-target адаптер. Проверить состояние press/hold/release и то, что запись тестовой последовательности даёт детерминированный результат. Не смешивать рендер сюда. |
-| `combat/AttackInputState.java` (новый, если нужна модель событий) | Чистая модель кнопки ЛКМ, наличия меча, фокуса окна и переходов press/hold/release/focus-lost. Подходит для автотестов без физического удержания мыши. Не вводить второй input путь в production. |
-| `mixin/MouseHandlerMixin.java` | Только если диагностика докажет необходимость: подключить события кнопки/потери фокуса и движение. Сохранять ручную передачу мыши. Любой захват движения и отмену поворота камеры привязывать к фактическому active state, с тестами быстрого click-release и focus loss. |
-| `combat/PlayerSpace.java` (новый) | Pure преобразования между player-local/world и, при необходимости, camera frame; явно документировать handedness, yaw convention и единицы. В `CombatInput` использовать общую реализацию вместо повторяющихся матриц. |
-| `combat/WeaponTransform.java` (новый) | Чистое описание grip pivot и weapon-local трансформации, построенное из движения меча и pose frame. Не добавлять произвольные view offsets; переводить одну и ту же позу в first-person и world/model rendering. |
-| `combat/HandPose.java` (новый) | Поза плеча/локтя/кисти, рассчитанная от shoulder anchors до реальных точек хвата `WeaponTransform`. 1H: одна активная рука и естественная свободная рука. 2H: обе кисти на назначенных точках рукояти. Вынести pure вычисления из mixin. |
-| `combat/ArmKinematics.java` | Оставить solver или минимально исправить, если тесты показывают проблему reach/side. Проверить длины звеньев, недостижимую цель и стабильный выбор стороны локтя. |
-| `combat/BladeAnimationController.java` (новый) | Приоритет активной позы над только теми vanilla swing/mining/equip-переходами, которые конфликтуют. Состояние ограничить окном активного Blade Control и гарантированно восстанавливать vanilla после release/focus loss. |
-| `mixin/ItemInHandRendererMixin.java` | После проверки source убрать прямое перемещение всего первого-person `PoseStack` сырыми `dynamics.position`. Интегрировать оружие у настоящей hand anchor в точке `renderArmWithItem`/`renderPlayerArm` либо подходящей проверенной точке. Руки и предмет должны получить согласованную позу, не скрываться вне кадра. |
-| `mixin/PlayerModelMixin.java` | Применять ту же `HandPose` к third-person `PlayerModel`; восстановить vanilla rotations/body pose после release; не оставлять `body.yRot` из предыдущего кадра. Удалить лишний параметр `ignored` в `bladecraft$applyArm`, если он действительно не используется. Проверить rig/UV на slim и wide моделях и не добавлять детей повторно. |
-| `mixin/MinecraftMixin.java` | Согласовать подавление обычной атаки с `BladeAnimationController`; после release стандартные атаки и анимации должны полностью восстановиться. |
-| `resources/bladecraft.mixins.json` | Зарегистрировать только реально нужные новые mixins. Проверить required injection на реальном клиенте. |
-| `src/test/java/dev/bladecraft/combat/*Test.java` | Добавить чистые тесты input/focus/release; yaw и round-trip преобразований; weapon grip point; IK one/two-hand; animation priority/recovery. Добавить regression tests для detached/left weapon and vanilla-state restore. Уже существующие deterministic traces сохранить. |
-| `src/test/resources/trajectories/` | Добавить небольшой фиксированный trace fixture с направлениями, амплитудами/скоростями, press/hold/release. Прогон должен не требовать desktop input и сравнивать точное или tolerance-based состояние контроллера. |
-| `docs/ARCHITECTURE.md` | Обновить карту данных/coordinate frames и точки Minecraft rendering, только после проверки реального кода. |
-| `docs/TEST_PLAN.md` | Описать независимые ручной, Computer Use и программный сценарии, включая оба хвата, два вида, вращение игрока и восстановление vanilla animation. |
-| `docs/PROJECT_STATUS.md` | Записать фактическое состояние, точные результаты сборки/игры, limitation Computer Use, SHA-256 собранного и установленного JAR и ссылки на новые доказательства. Оставить Stage 2 `IN PROGRESS`, пока критерии не пройдены. |
+Добавлены unit-тесты на ослабление чередующегося шума, быстрый отклик крупного flick, затухание после остановки и полное подавление субпиксельных движений. После первого прогона часть старых ожиданий не прошла: из-за фильтрованного затухания уменьшалась сила stroke target. Исправление отделило вычисление силы удара (сырая дельта) от направления/импульса (фильтрованная дельта). Повторная сборка и тесты прошли.
 
-Если конкретную часть нельзя надежно внедрить без проверки render source, сначала сделать маленький эксперимент в test instance и сохранить результат. Не создавать альтернативную Test Lab: использовать `/function bladecraft_lab:scenario/combat`, `/function bladecraft_lab:reset/combat`, `/function bladecraft_lab:warp/combat` и стандартный `/give` для выбора меча/зачарования.
+Это математически проверяет подавление шума, но само по себе не доказывает субъективное ощущение пользователя. Нужен нативный drag и его проверка в запущенной игре.
 
-## Тесты и доказательства, которые ещё нужны
+## Изменённые и новые файлы
 
-### Автоматические тесты без ручного удержания ЛКМ
+### Production и unit-тесты
 
-- `Input`: press → hold → release; короткий press/release между ticks; меч не в main hand; focus lost во время удержания; повторный focus gain не оставляет control stuck.
-- `Movement`: продолжить существующие deterministic tests, проверить оба хвата и что отпущенный меч плавно возвращается.
-- `PlayerSpace/WeaponTransform`: yaw `0/90/180/-90`, перенос игрока, round-trip world↔local, положение grip относительно shoulder anchor и ориентацию при повороте камеры/персонажа.
-- `HandPose/IK`: обе длины звеньев, достижимость цели, 1H свободная рука и 2H обе руки на рукояти; переход хватов без NaN/teleport.
-- `AnimationController`: при active control подавляются только перечисленные конфликтующие пути; после release/focus loss vanilla анимации возвращаются.
-- Regression: меч не оказывается смещён влево из-за перепутанной handedness; руки не исчезают; weapon pivot и кисти совпадают в обеих перспективах.
-- `./tools/build-windows.ps1 clean build test --console=plain`; записать фактическое число JUnit/Python и hash JAR.
+- `src/main/java/dev/bladecraft/combat/MouseMotionFilter.java` — новый фильтр мышиного шума.
+- `src/main/java/dev/bladecraft/combat/WeaponController.java` — применение фильтра, быстрый stroke target по сырой амплитуде, фильтрация движения и импульса.
+- `src/test/java/dev/bladecraft/combat/WeaponControllerTest.java` — проверки фильтра и субпиксельного шума.
+- `src/main/java/dev/bladecraft/combat/CombatInput.java` — счётчики подтверждённых block contact и attack packets для лабораторных проверок.
 
-### Реальный Minecraft
+### Test Lab
 
-1. Собрать JAR, проверить его metadata и SHA-256, установить в выделенный test instance, открыть существующий мир `BladeCraft Lab` и `/function bladecraft_lab:scenario/combat`.
-2. Отдельно выполнить ручной тест A из задания: удержать ЛКМ, провести в направлениях, отпустить. Результат камеры и оружия записать отдельно.
-3. Через Computer Use проверить фокус окна и относительное движение в захваченном Minecraft курсоре. Сначала наблюдать в Test Lab без активной атаки; затем выполнять короткую задержку после press перед движением, непрерывный hold и явный release; отдельно проверить большой/малый ход и разные направления. Записывать, что именно передал инструмент, и не приписывать camera jerk ручному управлению.
-4. Проверить first-person и third-person, 1H/2H (`G`), вращение/перемещение игрока, release, обычную ванильную анимацию после release, отсутствие mining/swing конфликтов во время control.
-5. Сохранить новые ключевые снимки first-person и third-person в `docs/evidence/` (не подменять их прежними кадрами). Записать лог запуска и точный SHA-256 установленного JAR.
-6. После проверки закрыть только тестовый клиент штатно. Не менять другие Minecraft instances, пользовательские сохранения, настройки или чужие моды.
+- `src/labClient/java/dev/bladecraft/lab/LabClient.java` — автоматические режимы `wall` и `combat`. Wall ставит временную тестовую преграду в лабораторной области и восстанавливает fence/air. Combat изолирует скелета, запускает синтетические удержание и движения мыши, затем проверяет изменение здоровья и число attack packet.
+- `tools/test_instance.py` — добавлены `--combat-mode wall` и `--combat-mode combat`.
 
-Если Computer Use снова приводит к движению камеры, остановить автоматическую серию, заново снять состояние окна и выполнить повтор после проверки focus/cursor/press interval. Не менять поведение ручного ввода только ради прохождения CUA. Если UI API не даёт относительное движение при grabbed cursor, отметить CUA как `BLOCKED` и оставить automated pure trace + ручной игровой тест раздельными доказательствами.
+### Документы и свидетельства
 
-## Git и завершение
+- `docs/PROJECT_STATUS.md` — актуализированы результаты, ограничения и SHA JAR.
+- `docs/ARCHITECTURE.md` — описан фильтр ввода.
+- `docs/TEST_PLAN.md` — добавлена проверка фильтра.
+- `docs/TEST_LAB.md` — команды wall/combat.
+- В `docs/evidence/` есть проверочные PNG и runtime-логи предыдущих успешных запусков; четыре снимка именно последней сборки: `stage2-filter-wall.png`, `stage2-filter-combat.png`, `stage2-filter-blade-plan.png`, `stage2-filter-blade-playback.png`.
 
-Перед началом сверить `git status`; сохранить все ранее опубликованные коммиты и незакоммиченные исходники. На каждое законченное логическое исправление: подходящие тесты → узкий коммит → push без force → `git ls-remote` и проверка конкретного SHA. Не публиковать Release. Финальный статус этапа ставить `READY FOR REVIEW` только после фактической проверки всех критериев из задания и раздельной фиксации ручных/CUA результатов. Следующий этап запрещён до явного принятия пользователем.
+## Проверки последней сборки
+
+Сборка последней production версии:
+
+```powershell
+.\tools\build-windows.ps1 build test
+```
+
+Результат `BUILD SUCCESSFUL`: 41 JUnit и 10 Python-тестов, проверка production JAR, сборка Test Lab datapack и companion-клиента. Перед успешным прогоном был неуспешный тестовый прогон трёх новых ожиданий фильтра; они исправлены, затем успешный `build test` выполнен.
+
+После установки последней сборки в выделенный экземпляр:
+
+| Сценарий | Последний результат | Примечание |
+|---|---|---|
+| `wall` | `PASS`, 22 контакта, 30 удержанных тиков | Block collider сработал, временная преграда восстановлена |
+| `combat` | `PASS`, скелет 20.0 → 10.08, 2 attack packet, 30 удержанных тиков | Серверный урон есть; vanilla swing и mining отсутствуют |
+| `blade` | `PASS`, 18 поз, 596 frozen ticks, 0 allowed world ticks | Playback и recovery до READY |
+| `poses` | **не завершён на этой версии** | Первый прогон дошёл до 213-го тика и оборвался с `ABORT context changed` после потери фокуса. На повторном запуске пользователь попросил остановить работу, пока Test Lab ещё разогревался; `poses PASS` не получен |
+| Нативный drag | **не проверен** | Нужен Computer Use, удержание ЛКМ и движение по горизонтали/вертикали/диагонали, в том числе малое чередующееся движение и резкий flick |
+
+Точные команды игровых проверок:
+
+```powershell
+python tools/test_instance.py install
+python tools/test_instance.py launch --combat-checks --combat-mode poses
+python tools/test_instance.py launch --combat-checks --combat-mode wall
+python tools/test_instance.py launch --combat-checks --combat-mode combat
+python tools/test_instance.py launch --combat-checks --combat-mode blade
+```
+
+Тестовые логи и снимки Minecraft хранятся вне репозитория в `%LOCALAPPDATA%/BladeCraft/test-instance/logs` и `screenshots`; добавлять выбранные доказательства вручную в `docs/evidence/`.
+
+## Что осталось сделать
+
+1. Запустить свежий `poses` на установленной сборке и получить полный `poses PASS` для горизонтали, вертикали, диагонали, смены направления, двух хватов и трёх перспектив. Если снова будет `ABORT context changed`, записать причины потери фокуса/захвата окна в тестовый лог и исправлять запуск/тестовый harness, не маскируя abort как pass.
+2. Провести нативный Computer Use test в Minecraft: активировать именно окно Minecraft, взять меч, удерживать ЛКМ и выполнить малые контролируемые движения, резкий flick, горизонтальные, вертикальные и диагональные траектории; снять скриншоты или видео и сопоставить с `/bctest watch` логом.
+3. Получить обратную связь пользователя о новой плавности. При необходимости менять силу фильтра с сохранением контраста между медленным движением и резким flick; каждый раз повторять unit-тесты и игровые `poses`, `wall`, `combat`, `blade`.
+4. Проверить и привести в соответствие `docs/PROJECT_STATUS.md`, `docs/TEST_PLAN.md`, `docs/TEST_LAB.md`, скриншоты и runtime evidence. Не помечать Stage 2 `READY FOR REVIEW`, пока обязательные задачи этапа и пользовательская проверка не завершены.
+5. Проверить рабочее дерево и `git diff --check`, сделать логический Stage 2 commit, `git push origin master` и подтвердить удалённый hash через `git ls-remote`. Не начинать этап 3.
