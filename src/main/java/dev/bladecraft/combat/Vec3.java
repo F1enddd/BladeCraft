@@ -15,4 +15,5 @@ public record Vec3(double x, double y, double z) {
         double n2 = lengthSquared();
         return n2 > maximum * maximum ? multiply(maximum / Math.sqrt(n2)) : this;
     }
+    public net.minecraft.world.phys.Vec3 toMinecraft() { return new net.minecraft.world.phys.Vec3(x, y, z); }
 }

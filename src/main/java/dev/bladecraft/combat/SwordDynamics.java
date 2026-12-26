@@ -8,6 +8,12 @@ public final class SwordDynamics {
     private static final double MAX_ANGULAR_SPEED = 14.0;
     private static final double MAX_ANGULAR_ACCELERATION = 70.0;
     private static final double MAX_REACH = 1.55;
+    private static final Vec3 JOINT_MIN = new Vec3(-0.88, -0.82, 0.08);
+    private static final Vec3 JOINT_MAX = new Vec3(0.94, 0.68, 1.36);
+    private static final double JOINT_MARGIN = 0.12;
+    private static final Vec3 ANGLE_MIN = new Vec3(-1.35, -1.55, -1.2);
+    private static final Vec3 ANGLE_MAX = new Vec3(1.35, 1.55, 1.2);
+    private static final double ANGLE_MARGIN = 0.12;
 
     private Vec3 position = new Vec3(0.35, -0.25, 0.55);
     private Vec3 velocity = Vec3.ZERO;
@@ -31,13 +37,14 @@ public final class SwordDynamics {
         int steps = Math.max(1, (int) Math.ceil(deltaSeconds / STEP));
         double dt = Math.min(deltaSeconds / steps, STEP);
         Vec3 rest = new Vec3(0.35, -0.25, 0.55);
-        Vec3 desired = controlled ? target.clampLength(MAX_REACH) : rest;
-        Vec3 desiredRotation = controlled ? targetRotation : new Vec3(-0.2, 0.0, 0.1);
+        Vec3 desired = controlled ? softJointTarget(target.clampLength(MAX_REACH)) : rest;
+        Vec3 desiredRotation = controlled ? softAngleTarget(targetRotation) : new Vec3(-0.2, 0.0, 0.1);
         for (int i = 0; i < steps; i++) {
             Vec3 accel = desired.subtract(position).multiply(20 * grip.returnStrength)
                     .subtract(velocity.multiply(6.5)).clampLength(MAX_ACCELERATION * grip.acceleration / grip.inertia);
             velocity = velocity.add(accel.multiply(dt)).clampLength(MAX_SPEED / grip.inertia);
             position = position.add(velocity.multiply(dt));
+            position = constrainJoints(position);
             if (position.lengthSquared() > MAX_REACH * MAX_REACH) {
                 Vec3 radial = position.normalized();
                 position = radial.multiply(MAX_REACH);
@@ -48,7 +55,51 @@ public final class SwordDynamics {
                     .subtract(angularVelocity.multiply(7.0)).clampLength(MAX_ANGULAR_ACCELERATION * grip.acceleration);
             angularVelocity = angularVelocity.add(torque.multiply(dt)).clampLength(MAX_ANGULAR_SPEED / grip.inertia);
             rotation = rotation.add(angularVelocity.multiply(dt));
+            rotation = constrainAngles(rotation);
         }
+    }
+
+    private static Vec3 softJointTarget(Vec3 target) {
+        return new Vec3(
+                clamp(target.x(), JOINT_MIN.x() + JOINT_MARGIN, JOINT_MAX.x() - JOINT_MARGIN),
+                clamp(target.y(), JOINT_MIN.y() + JOINT_MARGIN, JOINT_MAX.y() - JOINT_MARGIN),
+                clamp(target.z(), JOINT_MIN.z() + JOINT_MARGIN, JOINT_MAX.z() - JOINT_MARGIN));
+    }
+
+    private static Vec3 softAngleTarget(Vec3 target) {
+        return new Vec3(clamp(target.x(), ANGLE_MIN.x() + ANGLE_MARGIN, ANGLE_MAX.x() - ANGLE_MARGIN),
+                clamp(target.y(), ANGLE_MIN.y() + ANGLE_MARGIN, ANGLE_MAX.y() - ANGLE_MARGIN),
+                clamp(target.z(), ANGLE_MIN.z() + ANGLE_MARGIN, ANGLE_MAX.z() - ANGLE_MARGIN));
+    }
+
+    private Vec3 constrainAngles(Vec3 candidate) {
+        double x = clamp(candidate.x(), ANGLE_MIN.x(), ANGLE_MAX.x());
+        double y = clamp(candidate.y(), ANGLE_MIN.y(), ANGLE_MAX.y());
+        double z = clamp(candidate.z(), ANGLE_MIN.z(), ANGLE_MAX.z());
+        if (x != candidate.x() && Math.signum(angularVelocity.x()) == Math.signum(candidate.x() - x)) {
+            angularVelocity = new Vec3(0, angularVelocity.y(), angularVelocity.z());
+        }
+        if (y != candidate.y() && Math.signum(angularVelocity.y()) == Math.signum(candidate.y() - y)) {
+            angularVelocity = new Vec3(angularVelocity.x(), 0, angularVelocity.z());
+        }
+        if (z != candidate.z() && Math.signum(angularVelocity.z()) == Math.signum(candidate.z() - z)) {
+            angularVelocity = new Vec3(angularVelocity.x(), angularVelocity.y(), 0);
+        }
+        return new Vec3(x, y, z);
+    }
+
+    private Vec3 constrainJoints(Vec3 candidate) {
+        double x = clamp(candidate.x(), JOINT_MIN.x(), JOINT_MAX.x());
+        double y = clamp(candidate.y(), JOINT_MIN.y(), JOINT_MAX.y());
+        double z = clamp(candidate.z(), JOINT_MIN.z(), JOINT_MAX.z());
+        if (x != candidate.x() && Math.signum(velocity.x()) == Math.signum(candidate.x() - x)) velocity = new Vec3(0, velocity.y(), velocity.z());
+        if (y != candidate.y() && Math.signum(velocity.y()) == Math.signum(candidate.y() - y)) velocity = new Vec3(velocity.x(), 0, velocity.z());
+        if (z != candidate.z() && Math.signum(velocity.z()) == Math.signum(candidate.z() - z)) velocity = new Vec3(velocity.x(), velocity.y(), 0);
+        return new Vec3(x, y, z);
+    }
+
+    private static double clamp(double value, double minimum, double maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
     }
 
     /** Apply a local-space collision response while preserving tangential momentum. */

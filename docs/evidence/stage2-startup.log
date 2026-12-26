@@ -1,0 +1,7 @@
+[00:11:50] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.10
+	- bladecraft 0.1.0
+	- fabric-api 0.116.19+1.21.1
+[00:11:50] [main/INFO]: SpongePowered MIXIN Subsystem Version=0.8.7 Source=<dedicated test instance> Service=Knot/Fabric Env=CLIENT
+[00:12:02] [Render thread/INFO]: BladeCraft client initialized
+[00:12:14] [Server thread/INFO]: Starting integrated minecraft server version 1.21.1
+[Server thread/INFO]: Test player joined the integrated world.

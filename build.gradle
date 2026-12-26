@@ -46,9 +46,13 @@ tasks.register('verifyProductionJar') {
         new java.util.zip.ZipFile(jar).withCloseable { zip ->
             assert zip.getEntry('fabric.mod.json') != null
             assert zip.getEntry('dev/bladecraft/BladeCraftClient.class') != null
+            assert zip.getEntry('bladecraft.mixins.json') != null
+            assert zip.getEntry('assets/bladecraft/lang/en_us.json') != null
+            assert zip.getEntry('assets/bladecraft/lang/ru_ru.json') != null
             def metadata = new groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry('fabric.mod.json')))
             assert metadata.environment == 'client'
             assert metadata.version == project.version.toString()
+            assert metadata.depends.'fabric-api' != null
         }
     }
 }

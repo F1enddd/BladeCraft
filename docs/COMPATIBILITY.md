@@ -6,6 +6,7 @@
 |---|---|---|
 | Minecraft | 1.21.1 | Клиент и одиночный мир |
 | Fabric Loader | 0.16.10 | Production |
+| Fabric API | 0.116.19+1.21.1 | Runtime: client events, keybindings and rendering |
 | Fabric Loader | 0.19.3 | Research |
 | Fabric Loom | 1.9.2 | Разработка и remap |
 | Gradle | 8.12.1 | Сборка |
@@ -13,6 +14,6 @@
 | JUnit | 5.11.4 | Тесты |
 | Python | 3.10+ | Генерация карты и подготовка экземпляров |
 
-Условия использования Minecraft определяет [EULA](https://www.minecraft.net/eula). Fabric Loader распространяется под [Apache-2.0](https://github.com/FabricMC/fabric-loader/blob/master/LICENSE), Loom под [MIT](https://github.com/FabricMC/fabric-loom/blob/dev/1.20/LICENSE), Gradle под [Apache-2.0](https://github.com/gradle/gradle/blob/master/LICENSE), JUnit под [EPL-2.0](https://github.com/junit-team/junit5/blob/main/LICENSE.md). Условия Java зависят от дистрибутива. Условия mappings выводятся Loom.
+Условия использования Minecraft определяет [EULA](https://www.minecraft.net/eula). Fabric Loader и Fabric API распространяются под [Apache-2.0](https://github.com/FabricMC/fabric-loader/blob/master/LICENSE), Loom под [MIT](https://github.com/FabricMC/fabric-loom/blob/dev/1.20/LICENSE), Gradle под [Apache-2.0](https://github.com/gradle/gradle/blob/master/LICENSE), JUnit под [EPL-2.0](https://github.com/junit-team/junit5/blob/main/LICENSE.md). Условия Java зависят от дистрибутива. Условия mappings выводятся Loom.
 
 Исследовательская группа требует более нового Loader. Её версии, лицензии и ограничения перечислены в [каталоге](MOD_RESEARCH.md). Production не содержит исследовательские моды. NeoForge и Forge потребуют отдельных адаптеров и клиентских проверок.

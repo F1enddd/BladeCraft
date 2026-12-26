@@ -5,6 +5,7 @@
   "name": "BladeCraft",
   "description": "Client-side foundation for BladeCraft.",
   "environment": "client",
+  "mixins": ["bladecraft.mixins.json"],
   "entrypoints": {
     "client": ["dev.bladecraft.BladeCraftClient"]
   },
