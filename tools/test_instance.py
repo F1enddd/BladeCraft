@@ -226,7 +226,45 @@ def install_lab(world):
     print("Installed lab data pack into dedicated test world")
 
 
-def launch():
+def cached_mod(mod):
+    """Pinned mod from the research manifest, verified by SHA-512 in the instance cache."""
+    cache = INSTANCE / "research-cache"
+    cache.mkdir(exist_ok=True)
+    artifact = cache / mod["filename"]
+    if not artifact.is_file() or hashlib.sha512(artifact.read_bytes()).hexdigest() != mod["sha512"]:
+        data = read_url(mod["url"])
+        if hashlib.sha512(data).hexdigest() != mod["sha512"]:
+            raise ValueError("Checksum mismatch for " + mod["project"])
+        artifact.write_bytes(data)
+    return artifact
+
+
+def lab_jvm_arguments(companion, fabric_api, mode):
+    # The companion and its only dependency are added beside the production mods, so the
+    # dedicated `mods` directory keeps the player mod alone.
+    return [f"-Dfabric.addMods={companion}{os.pathsep}{fabric_api}", f"-Dbladecraft.lab.autorun={mode}"]
+
+
+def lab_check_args(mode="trail"):
+    marker = INSTANCE / MARKER
+    world = INSTANCE / "saves" / "BladeCraft Lab"
+    if (ENVIRONMENT != "production" or INSTANCE.resolve() != INSTANCE or not marker.is_file()
+            or marker.read_text(encoding="utf-8").strip() not in
+            {"BladeCraft isolated test instance", "BladeCraft isolated production instance"}
+            or world.resolve() != world or not (world / "level.dat").is_file()
+            or not (world / "datapacks" / "bladecraft-lab.zip").is_file()):
+        raise RuntimeError("Lab checks require the marked production instance and existing BladeCraft Lab")
+    companion = ROOT / "build" / "lab" / "bladecraft-lab-client.jar"
+    if not companion.is_file():
+        raise RuntimeError("Build remapLabClientJar first")
+    manifest = json.loads((ROOT / "test-lab" / "research-mods.json").read_text(encoding="utf-8"))
+    fabric_api = next(m for m in manifest["mods"] if m["project"] == "fabric-api")
+    return lab_jvm_arguments(companion, cached_mod(fabric_api), mode), [
+        "--quickPlaySingleplayer", world.name]
+
+
+def launch(lab_checks=False, lab_mode="trail"):
+    extra_jvm, quick_play = lab_check_args(lab_mode) if lab_checks else ([], [])
     data = json.loads((INSTANCE / "launch.json").read_text(encoding="utf-8"))
     java = shutil.which("java")
     if not java:
@@ -235,13 +273,13 @@ def launch():
     offline_id = str(uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:BladeCraftTest").digest(), version=3))
     cp = os.pathsep.join(str(INSTANCE / p) for p in data["classpath"])
     jvm = [x for x in data["jvm"] if isinstance(x, str)]
-    command = [java, "-Xmx2G", *jvm, f"-Djava.library.path={natives}",
+    command = [java, "-Xmx2G", *jvm, *extra_jvm, f"-Djava.library.path={natives}",
                f"-Djna.tmpdir={natives}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={natives}",
                "-cp", cp, data["main"], "--username", "BladeCraftTest",
                "--version", f"fabric-{MC}", "--gameDir", str(INSTANCE),
                "--assetsDir", str(INSTANCE / "assets"), "--assetIndex", data["assetIndex"],
                "--uuid", offline_id, "--accessToken", "0", "--userType", "legacy",
-               "--versionType", "release"]
+               "--versionType", "release", *quick_play]
     subprocess.run(command, cwd=INSTANCE, check=True)
 
 
@@ -250,6 +288,8 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=["prepare", "install", "research-mods", "lab", "launch"])
     parser.add_argument("--environment", choices=["production", "research"], default="production")
     parser.add_argument("--world")
+    parser.add_argument("--lab-checks", action="store_true", help="Load the opt-in Test Lab companion and run one scenario")
+    parser.add_argument("--lab-mode", choices=["trail", "watch"], default="trail")
     args = parser.parse_args()
     ENVIRONMENT = args.environment
     LOADER = RESEARCH_LOADER if ENVIRONMENT == "research" else "0.16.10"
@@ -265,4 +305,4 @@ if __name__ == "__main__":
             parser.error("lab requires --world")
         install_lab(args.world)
     else:
-        launch()
+        launch(False if ENVIRONMENT != "production" else args.lab_checks, args.lab_mode)

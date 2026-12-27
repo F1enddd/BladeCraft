@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.bladecraft.lab.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["MouseHandlerObservationMixin", "MouseHandlerInvoker"],
+  "injectors": { "defaultRequire": 1 }
+}

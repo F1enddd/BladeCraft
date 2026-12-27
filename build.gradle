@@ -6,11 +6,16 @@ version = project.mod_version
 group = project.group
 base { archivesName = 'bladecraft' }
 
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+}
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    // Only the opt-in Test Lab companion uses Fabric API; the production mod keeps vanilla mixins.
+    modImplementation "net.fabricmc.fabric-api:fabric-api:0.116.19+1.21.1"
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -26,6 +31,26 @@ processResources {
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 test { useJUnitPlatform() }
+// An opt-in companion for the existing Test Lab. Never package it with the player mod.
+sourceSets {
+    labClient {
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+tasks.register('labClientJar', Jar) {
+    from sourceSets.labClient.output
+    archiveFileName = 'bladecraft-lab-dev.jar'
+    destinationDirectory = layout.buildDirectory.dir('lab')
+}
+tasks.register('remapLabClientJar', net.fabricmc.loom.task.RemapJarTask) {
+    dependsOn tasks.named('labClientJar')
+    inputFile.set(tasks.named('labClientJar', Jar).flatMap { it.archiveFile })
+    archiveFileName = 'bladecraft-lab-client.jar'
+    destinationDirectory = layout.buildDirectory.dir('lab')
+    addNestedDependencies = false
+    classpath.from(sourceSets.labClient.compileClasspath)
+}
 tasks.register('labPack', Zip) {
     from 'test-lab/pack'
     archiveFileName = 'bladecraft-lab.zip'
@@ -42,10 +67,15 @@ tasks.register('verifyProductionJar') {
         new java.util.zip.ZipFile(jar).withCloseable { zip ->
             assert zip.getEntry('fabric.mod.json') != null
             assert zip.getEntry('dev/bladecraft/BladeCraftClient.class') != null
+            assert zip.getEntry('bladecraft.mixins.json') != null
+            assert zip.getEntry('dev/bladecraft/stroke/ScreenStroke.class') != null
+            assert zip.getEntry('dev/bladecraft/lab/LabClient.class') == null
+            assert zip.getEntry('bladecraft-lab.mixins.json') == null
             def metadata = new groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry('fabric.mod.json')))
             assert metadata.environment == 'client'
             assert metadata.version == project.version.toString()
+            assert metadata.depends.'fabric-api' == null
         }
     }
 }
-check.dependsOn tasks.named('labPack'), tasks.named('labCheck'), tasks.named('verifyProductionJar')
+check.dependsOn tasks.named('labPack'), tasks.named('labCheck'), tasks.named('verifyProductionJar'), tasks.named('remapLabClientJar')
