@@ -4,10 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Time-bounded pose recording with sharp corner preservation and scripted playback.
- * During EXECUTING the recorded polyline is replayed kinematically: every client tick
- * the blade is placed exactly on the drawn path, timed by segment length, so the
- * trajectory the player drew is the trajectory the blade actually follows.
+ * Time-bounded trajectory recording with sharp corner preservation and scripted playback.
+ *
+ * Planning records what the player actually draws: mouse deltas drive a tip-space cursor
+ * on the strike plane in front of the player (time is frozen meanwhile). The blade is
+ * scripted onto that cursor every client tick, so the drawn stroke - preview line,
+ * recorded polyline and executed playback - is one and the same trajectory. During
+ * EXECUTING the recorded polyline is replayed kinematically: every client tick the blade
+ * is placed exactly on the drawn path, timed by segment length, and the motion collides
+ * with blocks and deals real damage through the vanilla attack path.
  */
 public final class BladeMode {
     public enum Phase { READY, PLANNING, EXECUTING, RECOVERY }
@@ -26,6 +31,27 @@ public final class BladeMode {
     private static final double POSITION_SAMPLE = .09;
     private static final double ROTATION_SAMPLE = .12;
     private static final double TURN_COSINE = .35;
+    /** Mouse pixels to metres on the strike plane. */
+    static final double DRAW_SCALE = .004;
+    /** The drawing cursor glides instead of teleporting; this is its top speed. */
+    static final double CURSOR_SPEED = 6.0;
+    /** Blade tip drawing plane and envelope in player-local space (+X right, +Y up, +Z forward).
+     *  The forward (weapon-side) edge is longer: the arm keeps the wrist on the blade axis
+     *  further out on the drawing side than across the body. */
+    static final double PLANE_Z = .5;
+    private static final double DRAW_FORWARD_X = 1.3;
+    private static final double DRAW_CROSS_X = 1.0;
+    private static final double DRAW_Y_MIN = -.55;
+    private static final double DRAW_Y_MAX = .85;
+    /** Planning stance: the cursor re-centres here so every stroke owns the full envelope. */
+    private static final Vec3 STANCE = new Vec3(0, .15, PLANE_Z);
+    /** Forward component kept in the blade axis so the cut always points out of the body. */
+    private static final Vec3 CUT_FORWARD = new Vec3(0, 0, .35);
+    /** Smallest sideways cursor motion per tick that re-aims the cutting edge. */
+    private static final double AIM_THRESHOLD = .04;
+    /** Fastest the cutting edge may re-aim per tick; keeps the scripted wrist gliding. */
+    private static final double AIM_RATE = .35;
+    private static final double CLIENT_TICK_SECONDS = .05;
     private final List<Pose> path = new ArrayList<>();
     private volatile Phase phase = Phase.READY;
     private int planningTicks;
@@ -33,12 +59,22 @@ public final class BladeMode {
     private int[] segmentTicks = new int[0];
     private int totalTicks;
     private int playbackCursor;
+    private int planningSamples;
+    private int side = 1;
+    private Vec3 cursor = Vec3.ZERO;
+    private Vec3 cursorTarget = Vec3.ZERO;
+    private Vec3 lastCursor = Vec3.ZERO;
+    private Vec3 drawingAxis = new Vec3(0, 0, 1);
+    private Vec3 lastPosition = Vec3.ZERO;
+    private Vec3 lastRotation = Vec3.ZERO;
 
     public Phase phase() { return phase; }
     public int planningTicksRemaining() {
         return phase == Phase.PLANNING ? Math.max(0, PLANNING_TICKS - planningTicks) : 0;
     }
     public List<Pose> path() { return List.copyOf(path); }
+    /** How many planning ticks produced a scripted sample (diagnostics and lab checks). */
+    public int planningSamplesRecorded() { return planningSamples; }
     public void leaveWorld() {
         path.clear();
         segmentTicks = new int[0];
@@ -50,12 +86,97 @@ public final class BladeMode {
         path.clear();
         segmentTicks = new int[0];
         planningTicks = totalTicks = playbackCursor = 0;
+        planningSamples = 0;
         phase = Phase.PLANNING;
     }
     public void begin(Pose initial) {
-        begin();
-        if (phase == Phase.PLANNING) path.add(initial);
+        begin(initial, 1);
     }
+    /** Starts planning from the live pose; the drawing cursor begins at the live tip. */
+    public void begin(Pose initial, int mainSide) {
+        begin();
+        if (phase != Phase.PLANNING) return;
+        side = mainSide;
+        Vec3 axis = WeaponTransform.localAxis(initial.rotation(), side);
+        cursor = initial.position().add(axis.multiply(WeaponTransform.LENGTH));
+        // The first stroke starts from the planning stance, so every drawing owns the
+        // whole strike envelope. The cursor glides there at its bounded speed - no jump.
+        cursorTarget = planePoint(STANCE);
+        lastCursor = cursor;
+        drawingAxis = axis;
+        lastPosition = initial.position();
+        lastRotation = initial.rotation();
+        path.add(initial);
+    }
+
+    /** Feeds one client tick of held mouse motion into the drawing cursor. */
+    public void acceptMouse(double dx, double dy) {
+        if (phase != Phase.PLANNING) return;
+        if (!Double.isFinite(dx) || !Double.isFinite(dy)) return;
+        cursorTarget = planePoint(cursorTarget.add(new Vec3(dx * DRAW_SCALE, -dy * DRAW_SCALE, 0)));
+    }
+
+    /**
+     * The scripted pose for this planning tick: the blade tip chases the drawn cursor,
+     * the cutting edge aims along the drawing direction, and the pose is recorded.
+     */
+    public Sample planningSample() {
+        if (phase != Phase.PLANNING) return null;
+        planningSamples++;
+        Vec3 travel = cursorTarget.subtract(cursor);
+        double distance = travel.length();
+        double maxStep = CURSOR_SPEED * CLIENT_TICK_SECONDS;
+        cursor = distance <= maxStep ? cursorTarget
+                : cursor.add(travel.multiply(maxStep / distance));
+        // Re-aim the edge only from sideways motion on the plane; the approach glide
+        // toward the plane itself must not swing the blade around.
+        Vec3 sideways = cursor.subtract(lastCursor);
+        if (Math.hypot(sideways.x(), sideways.y()) > AIM_THRESHOLD) {
+            Vec3 targetAxis = new Vec3(sideways.x(), sideways.y(), 0).normalized().add(CUT_FORWARD).normalized();
+            drawingAxis = turnTowards(drawingAxis, targetAxis, AIM_RATE);
+        }
+        Vec3 rotation = WeaponTransform.localRotationFor(drawingAxis, side);
+        Vec3 axis = WeaponTransform.localAxis(rotation, side);
+        Vec3 handle = clampHandle(cursor.subtract(axis.multiply(WeaponTransform.LENGTH)));
+        Vec3 velocity = handle.subtract(lastPosition).multiply(1.0 / CLIENT_TICK_SECONDS);
+        Vec3 angularVelocity = rotation.subtract(lastRotation).multiply(1.0 / CLIENT_TICK_SECONDS);
+        Pose pose = new Pose(handle, rotation);
+        lastPosition = handle;
+        lastRotation = rotation;
+        lastCursor = cursor;
+        record(pose);
+        return new Sample(pose, velocity, angularVelocity);
+    }
+
+    /** Rotates one unit vector toward another by at most the given angle in radians. */
+    private static Vec3 turnTowards(Vec3 from, Vec3 to, double maxAngle) {
+        double dot = Math.clamp(from.normalized().dot(to.normalized()), -1, 1);
+        double angle = Math.acos(dot);
+        if (angle <= maxAngle || angle < 1e-9) return to.normalized();
+        Vec3 result = from.normalized().lerp(to.normalized(), maxAngle / angle);
+        return result.lengthSquared() < 1e-12 ? to.normalized() : result.normalized();
+    }
+
+    private Vec3 planePoint(Vec3 point) {
+        double xMin = side > 0 ? -DRAW_CROSS_X : -DRAW_FORWARD_X;
+        double xMax = side > 0 ? DRAW_FORWARD_X : DRAW_CROSS_X;
+        return new Vec3(
+                Math.clamp(point.x(), xMin, xMax),
+                Math.clamp(point.y(), DRAW_Y_MIN, DRAW_Y_MAX),
+                PLANE_Z);
+    }
+
+    /** Keeps the scripted wrist inside the physical joint box and the arm's reach sphere. */
+    private Vec3 clampHandle(Vec3 handle) {
+        Vec3 min = SwordDynamics.jointMin(), max = SwordDynamics.jointMax();
+        Vec3 clamped = new Vec3(
+                Math.clamp(handle.x(), min.x(), max.x()),
+                Math.clamp(handle.y(), min.y(), max.y()),
+                Math.clamp(handle.z(), min.z(), max.z()));
+        Vec3 shoulder = new Vec3(side * .3, 0, .05);
+        return shoulder.add(clamped.subtract(shoulder).clampLength(2 * HandPose.BONE - 1e-3));
+    }
+
     public void record(Pose pose) {
         if (phase != Phase.PLANNING) return;
         if (path.isEmpty()) {

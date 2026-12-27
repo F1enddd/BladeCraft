@@ -103,7 +103,6 @@ public final class CombatInput {
         available = false;
         dynamics.reset();
         weaponController.endPlayback();
-        weaponController.clearStrokeDirection();
         previousPose = dynamics.pose();
         previousVelocity = Vec3.ZERO;
         previousHeld = false;
@@ -111,6 +110,7 @@ public final class CombatInput {
         hitCooldowns.clear();
         previousHandle = previousTip = null;
         bladeMode.cancel();
+        bladeMode.leaveWorld();
     }
 
     private void tick(Minecraft ignored) {
@@ -127,14 +127,19 @@ public final class CombatInput {
             return;
         }
         while (gripKey.consumeClick()) weaponController.setGrip(dynamics.grip() == Grip.ONE_HANDED ? Grip.TWO_HANDED : Grip.ONE_HANDED);
-        // Playback owns the weapon; mouse motion must not perturb the scripted strike.
-        if (bladeMode.phase() != BladeMode.Phase.EXECUTING) {
+        // The scripted phases own the weapon; mouse motion must not perturb them.
+        BladeMode.Phase phase = bladeMode.phase();
+        if (phase == BladeMode.Phase.READY || phase == BladeMode.Phase.RECOVERY) {
             weaponController.acceptInput(sample.held(), true, sample.dx(), sample.dy());
         }
         while (bladeKey.consumeClick()) toggleBladeMode();
-        if (bladeMode.phase() == BladeMode.Phase.PLANNING) {
+        phase = bladeMode.phase();
+        if (phase == BladeMode.Phase.PLANNING) {
             if (sample.held()) {
-                bladeMode.record(new BladeMode.Pose(dynamics.position(), dynamics.rotation()));
+                // Drawing: the mouse cursor drives the blade tip on the strike plane.
+                bladeMode.acceptMouse(sample.dx(), sample.dy());
+                BladeMode.Sample planning = bladeMode.planningSample();
+                if (planning != null) weaponController.driveSample(planning);
             } else if (previousHeld) {
                 // Releasing the stroke is the natural "drawing finished" gesture.
                 bladeMode.finish(dynamics.pose());
@@ -145,7 +150,7 @@ public final class CombatInput {
         if (bladeMode.phase() == BladeMode.Phase.EXECUTING) {
             BladeMode.Sample scripted = bladeMode.next();
             if (scripted != null) weaponController.driveSample(scripted);
-        } else if (weaponController.isPlayback()) {
+        } else if (weaponController.isPlayback() && bladeMode.phase() != BladeMode.Phase.PLANNING) {
             weaponController.endPlayback();
         }
         previousPose = dynamics.pose();
@@ -160,23 +165,23 @@ public final class CombatInput {
         if (active == null || player != active.client.player || !active.animation.visible() || !active.canControl()) return null;
         double t = Math.clamp(partialTick, 0, 1);
         PlayerSpace space = PlayerFrames.capture(player, (float) t);
-        boolean playback = active.weaponController.isPlayback();
-        // During playback the recorded rotation defines the blade axis; velocity-based
+        boolean scripted = active.weaponController.isPlayback();
+        // During scripted phases the recorded pose defines the blade; velocity-based
         // blending would silently replace the drawn trajectory with a motion shortcut.
-        Vec3 velocity = playback ? Vec3.ZERO : active.previousVelocity.lerp(active.dynamics.velocity(), t);
-        Vec3 stroke = playback ? Vec3.ZERO : active.weaponController.renderStrokeDirection(t);
-        HandPose pose = HandPose.solve(space, active.previousPose.interpolate(active.dynamics.pose(), t),
-                velocity, stroke, active.animation.support(t));
-        return new PlayerFrames.View(space, pose, active.animation.weight(t));
+        Vec3 velocity = scripted ? Vec3.ZERO : active.previousVelocity.lerp(active.dynamics.velocity(), t);
+        BladeMode.Pose pose = active.previousPose.interpolate(active.dynamics.pose(), t);
+        double support = active.animation.support(t);
+        HandPose solved = scripted ? HandPose.solveDirect(space, pose, support)
+                : HandPose.solve(space, pose, velocity, support);
+        return new PlayerFrames.View(space, solved, active.animation.weight(t));
     }
 
     private void detectContacts() {
         PlayerSpace frame = PlayerFrames.capture(client.player, 1);
         boolean playback = weaponController.isPlayback();
-        WeaponTransform weapon = HandPose.solve(frame, dynamics.pose(),
-                playback ? Vec3.ZERO : dynamics.velocity(),
-                playback ? Vec3.ZERO : weaponController.strokeDirection(),
-                animation.support(1)).weapon();
+        WeaponTransform weapon = (playback
+                ? HandPose.solveDirect(frame, dynamics.pose(), animation.support(1))
+                : HandPose.solve(frame, dynamics.pose(), dynamics.velocity(), animation.support(1))).weapon();
         Vec3 handle = frame.world(weapon.edge());
         Vec3 tip = frame.world(weapon.tip());
         if (previousTip == null || previousHandle == null) {
@@ -253,6 +258,6 @@ public final class CombatInput {
         if (active == null || active.client.player == null) return java.util.List.of();
         PlayerSpace frame = PlayerFrames.capture(active.client.player, 1);
         return active.bladeMode.path().stream().map(pose ->
-                frame.world(HandPose.solve(frame, pose, Vec3.ZERO, active.animation.support(1)).weapon().tip())).toList();
+                frame.world(HandPose.solveDirect(frame, pose, active.animation.support(1)).weapon().tip())).toList();
     }
 }
