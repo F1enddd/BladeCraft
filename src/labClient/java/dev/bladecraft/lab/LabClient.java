@@ -383,7 +383,7 @@ public final class LabClient implements ClientModInitializer {
             float health = target == null ? 0 : target.getHealth();
             long packets = CombatInput.attackPacketCount() - attackPacketsAtStart;
             LOG.info("BC-LAB combat targetHealth={} startHealth={} attackPackets={} heldTicks={} yaw={} pitch={}",
-                    health, targetHealthAtStart, attackPacketsAtStart, heldTicks, mc.player.getYRot(), mc.player.getXRot());
+                    health, targetHealthAtStart, packets, heldTicks, mc.player.getYRot(), mc.player.getXRot());
             shot("combat");
             finish(target != null && health < targetHealthAtStart && packets > 0 && !mc.player.swinging
                     && !mc.gameMode.isDestroying() ? "PASS" : "FAIL no server damage");
