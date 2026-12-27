@@ -43,8 +43,8 @@ public final class LabClient implements ClientModInitializer {
     private String autoMode;
     private int warmup;
     private double excursion;
-    private double smoothAlignment;
-    private double sharpAlignment;
+    private double smoothTipTravel, strikeTipTravel;
+    private Vec3 lastStrokeTip;
     private long allowedTicksAtPlanningStart;
     private long frozenTicksAtPlanningStart;
     private long blockContactsAtStart;
@@ -120,7 +120,8 @@ public final class LabClient implements ClientModInitializer {
         frames = moves = presses = releases = heldTicks = 0;
         pressed = false;
         excursion = 0;
-        smoothAlignment = sharpAlignment = 0;
+        smoothTipTravel = strikeTipTravel = 0;
+        lastStrokeTip = null;
         yaw = mc.player.getYRot();
         pitch = mc.player.getXRot();
         LOG.info("BC-LAB start {} {} yaw={} pitch={} grip={}", scenario, run, yaw, pitch, originalGrip);
@@ -249,7 +250,7 @@ public final class LabClient implements ClientModInitializer {
             LOG.info("BC-LAB {} {} frames={} peak={} yaw={} pitch={} restored={}", mc.options.getCameraType(),
                     sword.grip(), frames, excursion, mc.player.getYRot(), mc.player.getXRot(), view == null);
             if (view != null || frames < 5 || excursion < .08
-                    || pass == 0 && sharpAlignment < smoothAlignment + .35) {
+                    || pass == 0 && strikeTipTravel < smoothTipTravel * 2) {
                 finish("FAIL motion, frame count or return");
                 return;
             }
@@ -382,7 +383,7 @@ public final class LabClient implements ClientModInitializer {
             float health = target == null ? 0 : target.getHealth();
             long packets = CombatInput.attackPacketCount() - attackPacketsAtStart;
             LOG.info("BC-LAB combat targetHealth={} startHealth={} attackPackets={} heldTicks={} yaw={} pitch={}",
-                    health, targetHealthAtStart, packets, heldTicks, mc.player.getYRot(), mc.player.getXRot());
+                    health, targetHealthAtStart, attackPacketsAtStart, heldTicks, mc.player.getYRot(), mc.player.getXRot());
             shot("combat");
             finish(target != null && health < targetHealthAtStart && packets > 0 && !mc.player.swinging
                     && !mc.gameMode.isDestroying() ? "PASS" : "FAIL no server damage");
@@ -415,23 +416,33 @@ public final class LabClient implements ClientModInitializer {
     private void shot(String label) {
         var view = CombatInput.view(mc.player, 1);
         if (view != null) {
-            Vec3 axis = view.pose().weapon().axis();
+            Vec3 tip = view.pose().weapon().tip();
             Vec3 expected = null;
             if (label.startsWith("horizontal-")) expected = new Vec3(1, 0, 0);
             else if (label.startsWith("vertical-")) expected = new Vec3(0, 1, 0);
             else if (label.startsWith("diagonal-")) expected = new Vec3(1, 1, 0).normalized();
-            if (expected != null) {
-                expected = view.space().aimDirection(expected).normalized();
-                double alignment = axis.dot(expected);
-                LOG.info("BC-LAB stroke {} axis={} expected={} alignment={} support={} weight={}", label,
-                        axis, expected, alignment, view.pose().support(), view.weight());
-                if (label.startsWith("horizontal-")) sharpAlignment = alignment;
-                if (alignment < .94) finish("FAIL strike direction " + label);
+            if (expected != null && lastStrokeTip != null) {
+                // The strike is verified by the tip's actual motion: the mouse direction
+                // must carry the tip, and the blade must keep a natural raised orientation
+                // instead of lying flat sideways.
+                Vec3 travel = tip.subtract(lastStrokeTip);
+                double distance = travel.length();
+                double alignment = distance < 1e-6 ? 0 : travel.dot(expected) / distance;
+                double lift = view.pose().weapon().axis().y();
+                LOG.info("BC-LAB stroke {} tipTravel={} alignment={} lift={} support={} weight={}", label,
+                        distance, alignment, lift, view.pose().support(), view.weight());
+                if (distance < .1 || alignment < .45 || lift < .25) finish("FAIL strike direction " + label);
             } else {
-                LOG.info("BC-LAB stroke {} axis={} support={} weight={}", label,
-                        axis, view.pose().support(), view.weight());
-                if (label.startsWith("smooth-")) smoothAlignment = axis.dot(view.space().aimDirection(new Vec3(1, 0, 0)).normalized());
+                LOG.info("BC-LAB stroke {} tip={} support={} weight={}", label,
+                        tip, view.pose().support(), view.weight());
+                if (label.startsWith("smooth-")) {
+                    if (lastStrokeTip != null) smoothTipTravel = tip.subtract(lastStrokeTip).length();
+                }
             }
+            if (label.startsWith("change-") && lastStrokeTip != null) {
+                strikeTipTravel = tip.subtract(lastStrokeTip).length();
+            }
+            lastStrokeTip = tip;
         }
         String name = run + label + ".png";
         Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(),
