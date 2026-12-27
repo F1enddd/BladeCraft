@@ -2,6 +2,7 @@ package dev.bladecraft.stroke;
 
 import com.mojang.blaze3d.Blaze3D;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.SwordItem;
 import org.lwjgl.glfw.GLFW;
 
@@ -17,7 +18,27 @@ public final class StrokeClient {
     private static int lastViewportWidth = -1, lastViewportHeight = -1;
     private static boolean pressContextValid;
 
+    private static boolean twoHanded;
+
     private StrokeClient() {}
+
+    public static boolean twoHanded() { return twoHanded; }
+
+    /** The G key switches between the one-handed and the centred two-handed stance. */
+    public static void toggleTwoHanded() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null) return;
+        twoHanded = !twoHanded;
+        minecraft.player.displayClientMessage(
+                Component.literal(twoHanded ? "Хват: две руки" : "Хват: одна рука"), true);
+    }
+
+    /** True while the mod draws the sword itself. */
+    public static boolean drawsBlade() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.player != null && (STROKE.isActive()
+                || minecraft.player.getMainHandItem().getItem() instanceof SwordItem);
+    }
 
     public static ScreenStroke stroke() { return STROKE; }
 
@@ -51,6 +72,7 @@ public final class StrokeClient {
         refreshViewport();
         STROKE.update();
         STROKE.prune(now);
+        BladeHits.attackPending();
     }
 
     /** The frame's accumulated camera deltas must not turn the player while a stroke is live. */

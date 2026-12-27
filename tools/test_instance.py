@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 import urllib.request
 import uuid
@@ -239,6 +240,17 @@ def cached_mod(mod):
     return artifact
 
 
+def build():
+    # On Windows the project script also works around non-ASCII characters in the project path.
+    if os.name == "nt":
+        command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                   str(ROOT / "tools" / "build-windows.ps1"), "build"]
+    else:
+        command = [str(ROOT / "gradlew"), "build"]
+    if subprocess.run(command, cwd=ROOT).returncode != 0:
+        sys.exit("Build failed; the game was not started")
+
+
 def lab_jvm_arguments(companion, fabric_api, mode):
     # The companion and its only dependency are added beside the production mods, so the
     # dedicated `mods` directory keeps the player mod alone.
@@ -290,6 +302,7 @@ if __name__ == "__main__":
     parser.add_argument("--world")
     parser.add_argument("--lab-checks", action="store_true", help="Load the opt-in Test Lab companion and run one scenario")
     parser.add_argument("--lab-mode", choices=["trail", "watch"], default="trail")
+    parser.add_argument("--no-build", action="store_true", help="Launch what is already installed")
     args = parser.parse_args()
     ENVIRONMENT = args.environment
     LOADER = RESEARCH_LOADER if ENVIRONMENT == "research" else "0.16.10"
@@ -305,4 +318,9 @@ if __name__ == "__main__":
             parser.error("lab requires --world")
         install_lab(args.world)
     else:
+        if ENVIRONMENT == "production" and not args.no_build:
+            build()
+            if not (INSTANCE / "launch.json").is_file():
+                prepare()
+            install()
         launch(False if ENVIRONMENT != "production" else args.lab_checks, args.lab_mode)

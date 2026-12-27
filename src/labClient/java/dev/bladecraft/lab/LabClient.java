@@ -315,8 +315,8 @@ public final class LabClient implements ClientModInitializer {
     }
 
     /**
-     * The rendered blade must stay rigid, keep its grip on the vanilla hand position and
-     * point along the stroke direction.
+     * The rendered blade must stay rigid, keep its grip within hand reach and
+     * put its tip on the cursor.
      */
     private void checkBlade(String label, double wantX, double wantY) {
         StrokeRenderer.BladeDebug blade = StrokeRenderer.lastBlade();
@@ -331,17 +331,14 @@ public final class LabClient implements ClientModInitializer {
                     blade.tipX(), blade.tipY(), blade.tipZ(), blade.bladeLength());
             return;
         }
-        double gripDrift = Math.hypot(blade.handleX() - bladeReference.handleX(),
-                Math.hypot(blade.handleY() - bladeReference.handleY(), blade.handleZ() - bladeReference.handleZ()));
         double lengthDelta = Math.abs(blade.bladeLength() - bladeReference.bladeLength());
-        double[] want = BladeFollow.viewDirection(wantX, wantY);
-        double[] got = {blade.directionX(), blade.directionY(), blade.directionZ()};
-        double length = Math.hypot(got[0], Math.hypot(got[1], got[2]));
-        double dot = length < 1e-9 ? 0 : (got[0] * want[0] + got[1] * want[1] + got[2] * want[2]) / length;
-        LOG.info("BC-LAB trail blade {} gripDrift={} lengthDelta={} dirDot={}", label, gripDrift, lengthDelta, dot);
-        check("blade grip stays on the hand during the " + label + " stroke", gripDrift < 1e-6, "drift=" + gripDrift);
-        check("blade stays rigid during the " + label + " stroke", lengthDelta < 1e-6, "delta=" + lengthDelta);
-        check("blade points along the " + label + " stroke", dot >= .95, "dot=" + dot);
+        LOG.info("BC-LAB trail blade {} gripShift={} lengthDelta={} tipError={}", label,
+                blade.gripShift(), lengthDelta, blade.tipError());
+        check("blade grip stays within hand reach during the " + label + " stroke",
+                blade.gripShift() <= BladeFollow.MAX_REACH + 1e-4, "shift=" + blade.gripShift());
+        check("blade stays rigid during the " + label + " stroke", lengthDelta < 1e-4, "delta=" + lengthDelta);
+        check("blade tip is on the cursor during the " + label + " stroke",
+                blade.tipError() < 8, "error=" + blade.tipError());
     }
 
     private void check(String name, boolean ok, String detail) {

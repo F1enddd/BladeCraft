@@ -116,6 +116,23 @@ public final class ScreenStroke {
         return head;
     }
 
+    /** Window over which the cutting speed is measured. */
+    public static final double SPEED_SECONDS = .08;
+
+    /**
+     * How fast the point is moving right now, in screen heights per second, so the value does
+     * not depend on resolution or GUI scale. A resting mouse drops to zero.
+     */
+    public double speed(double now) {
+        double travelled = 0;
+        StrokePoint previous = null;
+        for (StrokePoint point : path) {
+            if (previous != null && point.time() > now - SPEED_SECONDS) travelled += point.distanceTo(previous);
+            previous = point;
+        }
+        return travelled / SPEED_SECONDS / height;
+    }
+
     /** Drops expired positions, always keeping the live point. Returns true when nothing is left to draw. */
     public boolean prune(double now) {
         double oldest = now - TRAIL_SECONDS;

@@ -7,7 +7,9 @@
     "MouseHandlerMixin",
     "MinecraftMixin",
     "ItemInHandRendererMixin",
-    "GuiMixin"
+    "GuiMixin",
+    "GameRendererMixin",
+    "KeyboardHandlerMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

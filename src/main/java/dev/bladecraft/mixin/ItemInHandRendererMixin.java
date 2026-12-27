@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.SwordItem;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -27,7 +28,13 @@ abstract class ItemInHandRendererMixin {
                                         InteractionHand hand, float swingProgress, ItemStack itemStack,
                                         float equipProgress, PoseStack poseStack, MultiBufferSource bufferSource,
                                         int light, CallbackInfo ci) {
-        if (hand != InteractionHand.MAIN_HAND || !StrokeClient.stroke().isActive()) return;
+        if (!StrokeClient.drawsBlade()) return;
+        if (hand != InteractionHand.MAIN_HAND) {
+            if (StrokeClient.twoHanded()) ci.cancel(); // both hands are on the sword
+            return;
+        }
+        // While items are being swapped the renderer may still hold the previous one.
+        if (!(itemStack.getItem() instanceof SwordItem)) return;
         ci.cancel();
         StrokeRenderer.renderBlade(poseStack, bufferSource, light, itemStack,
                 player.getMainArm() == HumanoidArm.RIGHT);
