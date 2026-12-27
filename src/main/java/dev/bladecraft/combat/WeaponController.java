@@ -1,32 +1,35 @@
 package dev.bladecraft.combat;
 
-/** Platform-independent input adapter; tests can inject held-button and mouse events without desktop input. */
+/**
+ * Platform-independent input adapter; tests can inject held-button and mouse events
+ * without desktop input.
+ *
+ * The strike is physical: a mouse sample moves the grip target, throws an angular
+ * impulse into the wrist so the blade sweeps in the mouse direction, and accumulates
+ * the wrist rotation target. The rendered blade axis therefore always follows the
+ * sword's own integrated motion - it is never pinned to the raw cursor vector, which
+ * used to lay the blade flat sideways on horizontal strokes.
+ */
 public final class WeaponController {
-    private static final double STROKE_TURN_RATE = 9.0;
-    private static final double STROKE_ACQUIRE_SECONDS = .15;
-    private static final double STROKE_HOLD_SECONDS = .15;
-    private static final double STROKE_RELEASE_SECONDS = .20;
+    // Grip target gain: mouse pixels to player-local metres per client-tick sample.
+    private static final double POSITION_GAIN = .03;
+    // Wrist target gain: mouse pixels to radians per client-tick sample.
+    private static final double ROTATION_GAIN = .03;
+    // Swing throw: mouse pixels to added angular velocity (rad/s) per sample.
+    private static final double SWING_IMPULSE = .13;
+    // Hand throw: mouse pixels to added grip velocity (m/s) per sample.
+    private static final double POSITION_IMPULSE = .055;
     private final SwordDynamics dynamics = new SwordDynamics();
     private final MouseMotionFilter mouseFilter = new MouseMotionFilter();
     private BladeMode.Pose playbackPose;
     private Vec3 target = SwordDynamics.GUARD;
     private Vec3 targetRotation = SwordDynamics.GUARD_ROTATION;
-    private Vec3 strokeDirection = Vec3.ZERO;
-    private Vec3 previousStrokeDirection = Vec3.ZERO;
-    private Vec3 strokeTarget = Vec3.ZERO;
-    private double strokeStrength;
-    private double strokeTargetStrength;
-    private double strokeHold;
 
     public SwordDynamics dynamics() { return dynamics; }
     public Vec3 targetRotation() { return targetRotation; }
-    public Vec3 strokeDirection() { return strokeDirection; }
     /** True while Blade Mode playback scripts the pose kinematically. */
     public boolean isPlayback() { return playbackPose != null; }
-    /** Interpolates the low-rate controller sample for every rendered frame. */
-    public Vec3 renderStrokeDirection(double partialTick) {
-        return previousStrokeDirection.lerp(strokeDirection, Math.clamp(partialTick, 0, 1));
-    }
+
     public void setGrip(Grip grip) { dynamics.setGrip(grip); }
 
     public void acceptInput(boolean attackHeld, boolean swordInMainHand, double mouseDx, double mouseDy) {
@@ -36,30 +39,32 @@ public final class WeaponController {
         }
         dynamics.setControlled(attackHeld && swordInMainHand);
         if (!dynamics.isControlled()) {
-            strokeHold = 0;
             mouseFilter.reset();
             return;
         }
         double rawMouseLength = Math.hypot(mouseDx, mouseDy);
         MouseMotionFilter.Motion motion = mouseFilter.accept(mouseDx, mouseDy);
-        mouseDx = motion.x();
-        mouseDy = motion.y();
-        double mouseLength = Math.hypot(mouseDx, mouseDy);
-        if (rawMouseLength > MouseMotionFilter.SUBPIXEL_DEAD_ZONE && mouseLength > .01) {
-            strokeTarget = new Vec3(mouseDx, -mouseDy, 0).multiply(1.0 / mouseLength);
-            strokeTargetStrength = Math.clamp(rawMouseLength / 24.0, 0, 1);
-            strokeHold = STROKE_HOLD_SECONDS;
-            dynamics.addMouseImpulse(new Vec3(mouseDx * .048, -mouseDy * .048, 0));
+        double filteredDx = motion.x();
+        double filteredDy = motion.y();
+        if (rawMouseLength > MouseMotionFilter.SUBPIXEL_DEAD_ZONE) {
+            // The gesture throws the blade toward the mouse movement direction. Impulses
+            // use the raw deltas so a deliberate flick stays decisive even while the
+            // targets are smoothed, and they reach the angular state the same tick, so
+            // the sword reacts immediately. Inertia stays with the fixed-step spring.
+            dynamics.addMouseImpulse(new Vec3(mouseDx * POSITION_IMPULSE, -mouseDy * POSITION_IMPULSE, 0));
+            dynamics.addMouseAngularImpulse(new Vec3(-mouseDy * SWING_IMPULSE, mouseDx * SWING_IMPULSE, 0));
         }
-        target = SwordDynamics.softJointTarget(target.add(new Vec3(mouseDx * .022, -mouseDy * .022, 0)).clampLength(1.45));
+        target = SwordDynamics.softJointTarget(target.add(
+                new Vec3(filteredDx * POSITION_GAIN, -filteredDy * POSITION_GAIN, 0)).clampLength(1.45));
+        // Pitch and yaw follow the mouse; the edge roll is owned by the guard pose,
+        // never accumulated from horizontal motion (that spun the edge during strokes).
         targetRotation = SwordDynamics.softAngleTarget(targetRotation.add(
-                new Vec3(-mouseDy * .03, mouseDx * .03, mouseDx * .002)));
+                new Vec3(-filteredDy * ROTATION_GAIN, filteredDx * ROTATION_GAIN, 0)));
     }
 
     /** Blade Mode playback: the recorded script owns position, rotation and velocity. */
     public void driveSample(BladeMode.Sample sample) {
         mouseFilter.reset();
-        clearStrokeDirection();
         playbackPose = sample.pose();
         dynamics.driveKinematic(sample.pose().position(), sample.pose().rotation(),
                 sample.velocity(), sample.angularVelocity());
@@ -72,53 +77,7 @@ public final class WeaponController {
     }
 
     public void step(double deltaSeconds) {
-        previousStrokeDirection = strokeDirection;
         if (playbackPose != null) return; // the script already placed the weapon this tick
-        advanceStroke(deltaSeconds);
         dynamics.step(target, targetRotation, deltaSeconds);
     }
-
-    private void advanceStroke(double deltaSeconds) {
-        if (!(deltaSeconds > 0) || !Double.isFinite(deltaSeconds)) return;
-        if (strokeHold > 0) {
-            strokeHold = Math.max(0, strokeHold - deltaSeconds);
-            if (strokeDirection.lengthSquared() < 1e-8) {
-                strokeDirection = strokeTarget.multiply(Math.min(strokeTargetStrength, deltaSeconds / STROKE_ACQUIRE_SECONDS));
-            } else {
-                Vec3 heading = strokeDirection.normalized();
-                double dot = Math.clamp(heading.dot(strokeTarget), -1, 1);
-                double angle = Math.acos(dot);
-                double turn = Math.min(angle, STROKE_TURN_RATE * deltaSeconds);
-                if (angle > 1e-8) {
-                    double fraction = turn / angle;
-                    heading = heading.lerp(strokeTarget, fraction).normalized();
-                }
-                strokeStrength = Math.min(strokeTargetStrength,
-                        strokeStrength + deltaSeconds / STROKE_ACQUIRE_SECONDS);
-                strokeDirection = heading.multiply(strokeStrength);
-            }
-            if (strokeDirection.lengthSquared() < 1e-8 && strokeTarget.lengthSquared() > 0) {
-                strokeStrength = Math.min(strokeTargetStrength, deltaSeconds / STROKE_ACQUIRE_SECONDS);
-                strokeDirection = strokeTarget.multiply(strokeStrength);
-            } else if (strokeDirection.lengthSquared() > 1e-8) {
-                strokeStrength = strokeDirection.length();
-            }
-        } else if (strokeStrength > 0) {
-            strokeStrength = Math.max(0, strokeStrength - deltaSeconds / STROKE_RELEASE_SECONDS);
-            strokeDirection = strokeDirection.normalized().multiply(strokeStrength);
-        }
-        if (strokeStrength == 0) {
-            strokeDirection = Vec3.ZERO;
-            strokeTarget = Vec3.ZERO;
-            strokeTargetStrength = 0;
-        }
-    }
-
-    public void clearStrokeDirection() {
-        strokeDirection = Vec3.ZERO;
-        previousStrokeDirection = Vec3.ZERO;
-        strokeTarget = Vec3.ZERO;
-        strokeStrength = strokeTargetStrength = strokeHold = 0;
-    }
-
 }

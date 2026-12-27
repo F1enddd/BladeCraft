@@ -42,23 +42,24 @@ class SwordDynamicsTest {
 
         PlayerSpace frame = new PlayerSpace(Vec3.ZERO, 0, 0, 0, 1.62, 1, false, false, false);
         Vec3 initialAxis = WeaponTransform.from(frame, quick.dynamics().pose(), Vec3.ZERO, 0).axis();
-        var quickAxis = WeaponTransform.from(frame, quick.dynamics().pose(), quick.dynamics().velocity(),
-                quick.strokeDirection(), 0).axis();
-        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) > initialAxis.dot(new Vec3(1, 0, 0)));
-        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) < .98,
+        Vec3 quickAxis = WeaponTransform.from(frame, quick.dynamics().pose(), quick.dynamics().velocity(), 0).axis();
+        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) > initialAxis.dot(new Vec3(1, 0, 0)),
+                "the blade turns toward the mouse direction from the first tick");
+        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) < .995,
                 "first render step must turn toward the stroke without snapping to it");
         for (int i = 0; i < 2; i++) {
             quick.acceptInput(true, true, 0, 0);
             quick.step(.05);
         }
-        quickAxis = WeaponTransform.from(frame, quick.dynamics().pose(), quick.dynamics().velocity(),
-                quick.strokeDirection(), 0).axis();
-        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) > .98,
-                "a sharp flick should complete its turn within two ticks");
+        quickAxis = WeaponTransform.from(frame, quick.dynamics().pose(), quick.dynamics().velocity(), 0).axis();
+        assertTrue(quickAxis.dot(new Vec3(1, 0, 0)) > .6,
+                "a sharp flick should carry the blade decisively toward the stroke side");
+        assertTrue(quickAxis.y() > .3,
+                "the blade keeps its natural elevation instead of lying flat sideways");
 
         quick.acceptInput(true, true, 0, -28);
         quick.step(.05);
-        assertTrue(Math.abs(quick.targetRotation().z() - SwordDynamics.GUARD_ROTATION.z()) < .25,
+        assertEquals(SwordDynamics.GUARD_ROTATION.z(), quick.dynamics().rotation().z(), 1e-9,
                 "a sudden change of direction must not roll the blade edge-on");
     }
 
@@ -84,35 +85,38 @@ class SwordDynamicsTest {
                 "the damped hand should settle without repeated back-and-forth corrections");
     }
 
-    @Test void diagonalStrokeTurnsBladePointAlongTheMouseMovement() {
+    @Test void fastDiagonalHandMotionLeadsTheBladeWithoutFlatteningIt() {
         PlayerSpace frame = new PlayerSpace(Vec3.ZERO, 0, 0, 0, 1.62, 1, false, false, false);
         var pose = new BladeMode.Pose(SwordDynamics.GUARD, SwordDynamics.GUARD_ROTATION);
         Vec3 still = WeaponTransform.from(frame, pose, Vec3.ZERO, 0).axis();
         Vec3 diagonal = WeaponTransform.from(frame, pose, new Vec3(6, 6, 0), 0).axis();
-        assertTrue(diagonal.x() > 0 && diagonal.y() > 0, diagonal::toString);
-        assertTrue(diagonal.dot(new Vec3(1, 1, 0).normalized()) > still.dot(new Vec3(1, 1, 0).normalized()));
-        assertTrue(diagonal.dot(new Vec3(1, 1, 0).normalized()) > .98, diagonal::toString);
+        assertTrue(diagonal.dot(new Vec3(1, 1, 0).normalized()) > still.dot(new Vec3(1, 1, 0).normalized()),
+                diagonal::toString);
+        // The lead yaws the blade toward the motion but must never trade away the
+        // raised elevation (that is what laid the blade flat on horizontal strokes).
+        assertEquals(still.y(), diagonal.y(), 1e-9, diagonal::toString);
     }
 
     @Test void horizontalVerticalAndDiagonalMouseMovesTurnTowardTheirMatchingStrikeDirection() {
         PlayerSpace frame = new PlayerSpace(Vec3.ZERO, 0, 0, 0, 1.62, 1, false, false, false);
-        BladeMode.Pose pose = new SwordDynamics().pose();
         for (Vec3 pixels : new Vec3[]{new Vec3(24, 0, 0), new Vec3(0, -24, 0),
                 new Vec3(24, -24, 0), new Vec3(-24, 0, 0), new Vec3(0, 24, 0)}) {
             WeaponController controller = new WeaponController();
-            Vec3 baseline = WeaponTransform.from(frame, pose, Vec3.ZERO, 0).axis();
-            controller.acceptInput(true, true, pixels.x(), pixels.y());
             Vec3 expected = new Vec3(pixels.x(), -pixels.y(), 0).normalized();
-            controller.step(.05);
-            Vec3 first = WeaponTransform.from(frame, pose, Vec3.ZERO, controller.strokeDirection(), 0).axis();
-            assertTrue(first.dot(expected) > baseline.dot(expected), () -> pixels + " did not turn toward " + expected);
-            assertTrue(first.dot(expected) < .99, () -> pixels + " snapped to " + expected);
-            for (int i = 0; i < 2; i++) {
-                controller.acceptInput(true, true, 0, 0);
+            Vec3 baseline = WeaponTransform.from(frame, controller.dynamics().pose(), Vec3.ZERO, 0).axis();
+            for (int i = 0; i < 4; i++) {
+                controller.acceptInput(true, true, pixels.x(), pixels.y());
                 controller.step(.05);
             }
-            Vec3 actual = WeaponTransform.from(frame, pose, Vec3.ZERO, controller.strokeDirection(), 0).axis();
-            assertTrue(actual.dot(expected) > .99, () -> pixels + " produced " + actual);
+            Vec3 axis = WeaponTransform.from(frame, controller.dynamics().pose(),
+                    controller.dynamics().velocity(), 0).axis();
+            assertTrue(axis.dot(expected) > baseline.dot(expected), () -> pixels + " did not turn toward " + expected);
+            assertTrue(axis.dot(expected) > .5, () -> pixels + " produced only " + axis);
+            if (pixels.y() == 0) {
+                assertTrue(axis.y() > .3, () -> "a horizontal stroke must never lay the blade flat sideways: " + axis);
+                assertEquals(SwordDynamics.GUARD_ROTATION.z(), controller.dynamics().rotation().z(), 1e-9,
+                        "horizontal strokes must not accumulate edge roll");
+            }
         }
     }
 
@@ -139,7 +143,7 @@ class SwordDynamicsTest {
         assertTrue(d.position().x() <= .94 && d.position().x() >= -.88);
         assertTrue(d.position().y() <= .68 && d.position().y() >= -.82);
         assertTrue(d.position().z() <= 1.36 && d.position().z() >= .08);
-        assertTrue(d.rotation().x() <= 1.35 && d.rotation().x() >= -1.35);
+        assertTrue(d.rotation().x() <= 1.35 && d.rotation().x() >= -2.4);
         assertTrue(d.rotation().y() <= 1.55 && d.rotation().y() >= -1.55);
     }
 

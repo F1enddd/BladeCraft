@@ -75,18 +75,20 @@ class WeaponControllerTest {
         }
     }
 
-    @Test void renderedStrokeDirectionInterpolatesBetweenClientTicks() {
+    @Test void swingImpulseTurnsTheBladeSmoothlyAcrossClientTicks() {
         WeaponController controller = new WeaponController();
         controller.acceptInput(true, true, 28, -12);
         controller.step(.05);
-
-        Vec3 previous = controller.renderStrokeDirection(0);
+        Vec3 previous = controller.dynamics().rotation();
         for (int i = 1; i <= 4; i++) {
-            Vec3 rendered = controller.renderStrokeDirection(i / 4.0);
-            assertTrue(rendered.subtract(previous).length() < .1,
-                    "rendered stroke direction must not jump at the 20 Hz simulation boundary");
-            previous = rendered;
+            controller.acceptInput(true, true, 0, 0);
+            controller.step(.05);
+            Vec3 rotation = controller.dynamics().rotation();
+            assertTrue(rotation.subtract(previous).length() < .9,
+                    "rendered rotation must not jump at the 20 Hz simulation boundary");
+            previous = rotation;
         }
-        assertEquals(controller.strokeDirection(), controller.renderStrokeDirection(1));
+        assertTrue(controller.dynamics().rotation().subtract(SwordDynamics.GUARD_ROTATION).length() > .15,
+                "a flick must leave the blade visibly swung");
     }
 }

@@ -27,7 +27,7 @@ final class MouseMotionFilter {
         double scale = (length - SUBPIXEL_DEAD_ZONE) / length;
         dx *= scale;
         dy *= scale;
-        double alpha = Math.clamp(0.38 + (length - SUBPIXEL_DEAD_ZONE) * 0.035, 0.38, 0.82);
+        double alpha = Math.clamp(0.4 + (length - SUBPIXEL_DEAD_ZONE) * 0.045, 0.4, 0.85);
         x += (dx - x) * alpha;
         y += (dy - y) * alpha;
         return new Motion(x, y);

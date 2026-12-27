@@ -9,10 +9,10 @@ public final class SwordDynamics {
     private static final double MAX_ACCELERATION = 260.0;
     private static final double MAX_ANGULAR_SPEED = 30.0;
     private static final double MAX_ANGULAR_ACCELERATION = 520.0;
-    // Stiff enough that the grip chases the cursor within a few hundredths of a second
+    // Stiff enough that the grip and the wrist chase the cursor almost instantly
     // while still integrating through the fixed-step inertial model.
-    private static final double POSITION_STIFFNESS = 85.0;
-    private static final double ROTATION_STIFFNESS = 110.0;
+    private static final double POSITION_STIFFNESS = 115.0;
+    private static final double ROTATION_STIFFNESS = 145.0;
     // Slightly below critical damping: the hand absorbs the stroke with one small
     // natural overshoot instead of gluing the blade to the target.
     private static final double DAMPING_RATIO = 1.9;
@@ -20,9 +20,15 @@ public final class SwordDynamics {
     private static final Vec3 JOINT_MIN = new Vec3(-0.88, -0.82, 0.08);
     private static final Vec3 JOINT_MAX = new Vec3(0.94, 0.68, 1.36);
     private static final double JOINT_MARGIN = 0.12;
-    private static final Vec3 ANGLE_MIN = new Vec3(-1.35, -1.55, -1.2);
+    private static final Vec3 ANGLE_MIN = new Vec3(-2.4, -1.55, -1.2);
     private static final Vec3 ANGLE_MAX = new Vec3(1.35, 1.55, 1.2);
     private static final double ANGLE_MARGIN = 0.12;
+
+    /** Joint and wrist angle envelopes shared with the scripted Blade Mode recorder. */
+    public static Vec3 angleMin() { return ANGLE_MIN; }
+    public static Vec3 angleMax() { return ANGLE_MAX; }
+    public static Vec3 jointMin() { return JOINT_MIN; }
+    public static Vec3 jointMax() { return JOINT_MAX; }
 
     private Vec3 position = GUARD;
     private Vec3 velocity = Vec3.ZERO;
@@ -69,6 +75,12 @@ public final class SwordDynamics {
     /** A mouse sample adds bounded momentum; the controller still integrates the resulting motion. */
     public void addMouseImpulse(Vec3 deltaVelocity) {
         if (controlled) velocity = velocity.add(deltaVelocity).clampLength(MAX_SPEED / grip.inertia);
+    }
+
+    /** A mouse sample throws the blade into the swing direction; the wrist spring integrates it. */
+    public void addMouseAngularImpulse(Vec3 deltaAngularVelocity) {
+        if (controlled) angularVelocity = angularVelocity.add(deltaAngularVelocity)
+                .clampLength(MAX_ANGULAR_SPEED / grip.inertia);
     }
 
     /** Target is clamped in player-local coordinates. Invalid delta times are ignored. */

@@ -14,33 +14,17 @@ public record WeaponTransform(Vec3 handle, Vec3 axis, Vec3 across) {
     }
 
     public static WeaponTransform from(PlayerSpace frame, BladeMode.Pose pose, Vec3 velocity, double support) {
-        return from(frame, pose, velocity, Vec3.ZERO, support);
-    }
-
-    public static WeaponTransform from(PlayerSpace frame, BladeMode.Pose pose, Vec3 velocity,
-                                       Vec3 strokeDirection, double support) {
         int side = frame.mainSide();
         Vec3 angles = pose.rotation();
-        // Positive input pitch raises the blade. Neutral is a raised guard.
-        // Keep the edge in the forward hemisphere even at the model's angular stops.
         double elevation = bend(Math.PI / 4 + angles.x());
         double yaw = bend(angles.y() + side * Math.PI / 12);
         double roll = angles.z() * side;
-        Vec3 axis = PlayerSpace.turn(new Vec3(0, Math.sin(elevation), Math.cos(elevation)), yaw);
-        if (strokeDirection.lengthSquared() > 1e-8) {
-            double strokeWeight = Math.min(.95, strokeDirection.length());
-            axis = axis.lerp(strokeDirection.normalized(), strokeWeight).normalized();
-        } else {
-            double planarSpeed = Math.hypot(velocity.x(), velocity.y());
-            if (planarSpeed > .25) {
-                double blend = smoothstep((planarSpeed - .05) / .75);
-                Vec3 stroke = new Vec3(velocity.x(), velocity.y(), 0).normalized();
-                axis = axis.lerp(stroke, blend).normalized();
-            }
-        }
-        Vec3 horizontal = PlayerSpace.turn(new Vec3(1, 0, 0), yaw);
-        horizontal = horizontal.subtract(axis.multiply(horizontal.dot(axis))).normalized();
-        Vec3 across = horizontal.multiply(Math.cos(roll)).add(axis.cross(horizontal).multiply(Math.sin(roll)));
+        // Fast hand motion yaws the blade slightly into the stroke. The lead is yaw-only:
+        // blending the axis toward the raw velocity vector pulled the elevation down and
+        // laid the blade flat sideways on horizontal strokes.
+        double leadYaw = Math.clamp(velocity.x() * .1, -.5, .5);
+        Vec3 axis = PlayerSpace.turn(new Vec3(0, Math.sin(elevation), Math.cos(elevation)), yaw + leadYaw);
+        Vec3 across = edgeBasis(axis, yaw + leadYaw, roll);
         Vec3 p = pose.position();
         // A gesture is a target, not a displacement in metres. The wrist travels within
         // the arm's arc; the rest of a long stroke comes from rotating the blade.
@@ -54,11 +38,70 @@ public record WeaponTransform(Vec3 handle, Vec3 axis, Vec3 across) {
                 frame.aimDirection(axis), frame.aimDirection(across));
     }
 
+    /**
+     * Scripted Blade Mode placement: the recorded pose is the wrist state itself, so
+     * the tip lands exactly where the player drew. No gesture compression is applied.
+     */
+    public static WeaponTransform direct(PlayerSpace frame, BladeMode.Pose pose, double support) {
+        int side = frame.mainSide();
+        Vec3 axis = localAxis(pose.rotation(), side);
+        double roll = pose.rotation().z() * side;
+        Vec3 across = edgeBasis(axis, bend(pose.rotation().y() + side * Math.PI / 12), roll);
+        return new WeaponTransform(frame.aimPoint(pose.position()),
+                frame.aimDirection(axis), frame.aimDirection(across));
+    }
+
+    /** Blade axis in player-local space for a stored wrist rotation. */
+    public static Vec3 localAxis(Vec3 rotation, int side) {
+        double elevation = bend(Math.PI / 4 + rotation.x());
+        double yaw = bend(rotation.y() + side * Math.PI / 12);
+        return PlayerSpace.turn(new Vec3(0, Math.sin(elevation), Math.cos(elevation)), yaw);
+    }
+
+    /** Wrist rotation whose blade axis matches the desired local axis, within the wrist limits. */
+    public static Vec3 localRotationFor(Vec3 desiredAxis, int side) {
+        Vec3 axis = desiredAxis.normalized();
+        double elevation = Math.asin(Math.clamp(axis.y(), -1, 1));
+        double yaw = Math.atan2(axis.x(), axis.z());
+        Vec3 min = SwordDynamics.angleMin(), max = SwordDynamics.angleMax();
+        return new Vec3(
+                Math.clamp(unbend(elevation) - Math.PI / 4, min.x(), max.x()),
+                Math.clamp(unbend(yaw) - side * Math.PI / 12, min.y(), max.y()),
+                SwordDynamics.GUARD_ROTATION.z());
+    }
+
+    /**
+     * Edge orientation that never degenerates. The edge starts from the yaw-rotated
+     * right vector; when the blade axis approaches it (horizontal strokes exactly used
+     * to collapse here and flip the model), the fallback walks through forward and up.
+     */
+    private static Vec3 edgeBasis(Vec3 axis, double yaw, double roll) {
+        Vec3 flat = reject(PlayerSpace.turn(new Vec3(1, 0, 0), yaw), axis);
+        if (flat.lengthSquared() < .04) flat = reject(new Vec3(0, 0, 1), axis);
+        if (flat.lengthSquared() < 1e-6) flat = reject(new Vec3(0, 1, 0), axis);
+        flat = flat.normalized();
+        return flat.multiply(Math.cos(roll)).add(axis.cross(flat).multiply(Math.sin(roll)));
+    }
+
+    private static Vec3 reject(Vec3 value, Vec3 axis) {
+        return value.subtract(axis.multiply(value.dot(axis)));
+    }
+
     private static double bend(double angle) {
         double start = Math.PI / 3;
         if (Math.abs(angle) <= start) return angle;
         double margin = Math.PI / 2 - start;
         return Math.copySign(start + margin * Math.tanh((Math.abs(angle) - start) / margin), angle);
+    }
+
+    private static double unbend(double angle) {
+        double start = Math.PI / 3;
+        double value = Math.abs(angle);
+        if (value <= start) return angle;
+        double margin = Math.PI / 2 - start;
+        double ratio = Math.min(.999999, (value - start) / margin);
+        double excess = 0.5 * Math.log((1 + ratio) / (1 - ratio));
+        return Math.copySign(start + margin * excess, angle);
     }
 
     private static double smoothstep(double value) {

@@ -8,13 +8,8 @@ public record HandPose(WeaponTransform weapon, Arm main, Arm other, double torso
     public record Arm(Vec3 shoulder, ArmKinematics.Pose joints) {}
 
     public static HandPose solve(PlayerSpace frame, BladeMode.Pose pose, Vec3 velocity, double support) {
-        return solve(frame, pose, velocity, Vec3.ZERO, support);
-    }
-
-    public static HandPose solve(PlayerSpace frame, BladeMode.Pose pose, Vec3 velocity,
-                                 Vec3 strokeDirection, double support) {
         int side = frame.mainSide();
-        WeaponTransform desired = WeaponTransform.from(frame, pose, velocity, strokeDirection, support);
+        WeaponTransform desired = WeaponTransform.from(frame, pose, velocity, support);
         double relativeYaw = Math.IEEEremainder(frame.bodyYaw() - frame.yaw(), 2 * Math.PI);
         double twist = Math.clamp(.32 * (desired.handle().x() - side * frame.shoulderWidth())
                 + .07 * velocity.x() - .65 * relativeYaw, -.85, .85);
@@ -34,6 +29,25 @@ public record HandPose(WeaponTransform weapon, Arm main, Arm other, double torso
         Vec3 free = other.add(new Vec3(-side * PlayerSpace.PIXEL, -REACH * .94, REACH * .27));
         Vec3 helper = free.lerp(weapon.secondGrip(), support);
         return new HandPose(weapon, solveArm(shoulder, weapon.handle(), side), solveArm(other, helper, -side), twist, support);
+    }
+
+    /**
+     * Scripted placement for Blade Mode planning and playback: the weapon stays exactly
+     * on the recorded pose so the tip traces the drawn trajectory. The arms still solve
+     * toward it, and the support hand closes on the second grip when the grip demands it.
+     */
+    public static HandPose solveDirect(PlayerSpace frame, BladeMode.Pose pose, double support) {
+        int side = frame.mainSide();
+        WeaponTransform weapon = WeaponTransform.direct(frame, pose, support);
+        double relativeYaw = Math.IEEEremainder(frame.bodyYaw() - frame.yaw(), 2 * Math.PI);
+        double twist = Math.clamp(.32 * (weapon.handle().x() - side * frame.shoulderWidth()) - .65 * relativeYaw,
+                -.85, .85);
+        Vec3 shoulder = PlayerSpace.turn(new Vec3(side * frame.shoulderWidth(), 0, 0), relativeYaw + twist);
+        Vec3 other = shoulder.multiply(-1);
+        Vec3 free = other.add(new Vec3(-side * PlayerSpace.PIXEL, -REACH * .94, REACH * .27));
+        Vec3 helper = free.lerp(weapon.secondGrip(), support);
+        return new HandPose(weapon, solveArm(shoulder, weapon.handle(), side), solveArm(other, helper, -side),
+                twist, support);
     }
 
     private static Arm solveArm(Vec3 shoulder, Vec3 target, int side) {
