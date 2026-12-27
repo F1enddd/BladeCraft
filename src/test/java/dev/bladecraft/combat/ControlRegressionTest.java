@@ -39,7 +39,10 @@ class ControlRegressionTest {
         input.move(true, true, 15, -20);
         input.move(true, true, 50, -19);
         input.move(true, true, 0, Double.NaN);
-        assertEquals(new AttackInputState.Sample(true, 40, -39), input.collect(true, true));
+        assertEquals(new AttackInputState.Sample(true, 65, -39), input.collect(true, true));
+        input.move(true, true, 300, -50);
+        assertEquals(new AttackInputState.Sample(true, 120, -50), input.collect(true, true),
+                "a fast flick keeps its amplitude up to the flood guard");
         input.move(true, true, 2, 1);
         assertFalse(input.collect(false, true).held());
         assertEquals(new AttackInputState.Sample(true, 0, 0), input.collect(true, true));

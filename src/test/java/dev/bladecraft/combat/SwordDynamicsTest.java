@@ -163,21 +163,28 @@ class SwordDynamicsTest {
         assertTrue(SweptBlade.intersects(new Vec3(-1, 0, 0), new Vec3(-.2, 0, 0),
                 new Vec3(1, 0, 0), new Vec3(.2, 0, 0), min, max));
         assertFalse(SweptBlade.intersects(new Vec3(-1, 1, 0), new Vec3(-.2, 1, 0),
-                new Vec3(1, 1, 0), new Vec3(.2, 1, 0), min, max));
+                new Vec3(1, 1, 0), new Vec3(.2, 0, 0), min, max));
     }
 
-    @Test void bladeModeRecordsOrderedSegmentsAndPlaysBackQuickly() {
+    @Test void bladeModeRecordsOrderedSegmentsAndPlaysBackTheDrawnPath() {
         BladeMode mode = new BladeMode();
         mode.begin(new BladeMode.Pose(Vec3.ZERO, Vec3.ZERO));
         mode.record(new BladeMode.Pose(Vec3.ZERO, Vec3.ZERO));
         mode.record(new BladeMode.Pose(new Vec3(.2, 0, 0), Vec3.ZERO));
         mode.record(new BladeMode.Pose(new Vec3(.4, 0, 0), new Vec3(0, .3, 0)));
         assertEquals(2, mode.path().size(), "straight movement stays a single preview segment");
-        mode.finish();
+        mode.finish(new BladeMode.Pose(new Vec3(.4, 0, 0), new Vec3(0, .3, 0)));
         assertEquals(BladeMode.Phase.EXECUTING, mode.phase());
-        assertEquals(new Vec3(.0, 0, 0), mode.next().position());
-        mode.next();
+        assertEquals(3, mode.path().size(), "the live blade is bridged in front of the recording");
+        BladeMode.Sample first = mode.next();
+        assertEquals(new Vec3(.4, 0, 0), first.pose().position(), "playback starts at the live pose, no teleport");
+        BladeMode.Sample last = first;
+        for (int i = 0; i < 200 && mode.phase() == BladeMode.Phase.EXECUTING; i++) {
+            BladeMode.Sample sample = mode.next();
+            if (sample != null) last = sample;
+        }
         assertEquals(BladeMode.Phase.RECOVERY, mode.phase());
+        assertEquals(new Vec3(.4, 0, 0), last.pose().position(), "playback settles exactly on the drawn endpoint");
     }
 
     @Test void bladeModeAddsOnlySharpDirectionChangesAsStraightPreviewCorners() {
@@ -209,10 +216,10 @@ class SwordDynamicsTest {
         }
         assertEquals(BladeMode.Phase.PLANNING, mode.phase(), "path length must not end the ten-second window early");
         assertTrue(mode.path().size() > 8, "the recording window must preserve a long strike sequence");
-        for (int i = 0; i < BladeMode.PLANNING_TICKS - 1; i++) mode.tick();
+        for (int i = 0; i < BladeMode.PLANNING_TICKS - 1; i++) mode.tick(pose(.2, 0));
         assertEquals(BladeMode.Phase.PLANNING, mode.phase());
         assertEquals(1, mode.planningTicksRemaining());
-        mode.tick();
+        mode.tick(pose(.2, 0));
         assertEquals(BladeMode.Phase.EXECUTING, mode.phase());
         assertEquals(0, mode.planningTicksRemaining());
         assertNotNull(mode.next(), "recording automatically starts ordered playback at ten seconds");

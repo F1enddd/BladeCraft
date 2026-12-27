@@ -4,13 +4,16 @@ package dev.bladecraft.combat;
 public final class AttackInputState {
     public record Sample(boolean held, double dx, double dy) {}
     private static final Sample IDLE = new Sample(false, 0, 0);
+    // A deliberate flick easily exceeds 100 pixels per client tick; the bound only
+    // guards against pathological input floods, not against fast human strokes.
+    private static final double MAX_DELTA = 120;
     private double dx, dy;
     private boolean waitForRelease;
 
     public void move(boolean held, boolean available, double x, double y) {
         if (!available || !held || waitForRelease || !Double.isFinite(x) || !Double.isFinite(y)) return;
-        dx = Math.clamp(dx + x, -40, 40);
-        dy = Math.clamp(dy + y, -40, 40);
+        dx = Math.clamp(dx + x, -MAX_DELTA, MAX_DELTA);
+        dy = Math.clamp(dy + y, -MAX_DELTA, MAX_DELTA);
     }
 
     public Sample collect(boolean held, boolean available) {

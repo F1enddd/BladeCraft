@@ -5,10 +5,17 @@ public final class SwordDynamics {
     public static final double STEP = 1.0 / 120.0;
     public static final Vec3 GUARD = new Vec3(.35, -.25, .55);
     public static final Vec3 GUARD_ROTATION = new Vec3(-.2, 0, .1);
-    private static final double MAX_SPEED = 10.0;
-    private static final double MAX_ACCELERATION = 90.0;
-    private static final double MAX_ANGULAR_SPEED = 24.0;
-    private static final double MAX_ANGULAR_ACCELERATION = 210.0;
+    private static final double MAX_SPEED = 14.0;
+    private static final double MAX_ACCELERATION = 260.0;
+    private static final double MAX_ANGULAR_SPEED = 30.0;
+    private static final double MAX_ANGULAR_ACCELERATION = 520.0;
+    // Stiff enough that the grip chases the cursor within a few hundredths of a second
+    // while still integrating through the fixed-step inertial model.
+    private static final double POSITION_STIFFNESS = 85.0;
+    private static final double ROTATION_STIFFNESS = 110.0;
+    // Slightly below critical damping: the hand absorbs the stroke with one small
+    // natural overshoot instead of gluing the blade to the target.
+    private static final double DAMPING_RATIO = 1.9;
     private static final double MAX_REACH = 1.55;
     private static final Vec3 JOINT_MIN = new Vec3(-0.88, -0.82, 0.08);
     private static final Vec3 JOINT_MAX = new Vec3(0.94, 0.68, 1.36);
@@ -23,6 +30,7 @@ public final class SwordDynamics {
     private Vec3 angularVelocity = Vec3.ZERO;
     private Grip grip = Grip.ONE_HANDED;
     private boolean controlled;
+    private boolean playback;
 
     public void setControlled(boolean controlled) { this.controlled = controlled; }
     public boolean isControlled() { return controlled; }
@@ -36,9 +44,26 @@ public final class SwordDynamics {
 
     public void reset() {
         controlled = false;
+        playback = false;
         position = GUARD;
         rotation = GUARD_ROTATION;
         velocity = angularVelocity = Vec3.ZERO;
+    }
+
+    /** Blade Mode playback scripts the pose directly; the spring stays out of the way. */
+    public void beginPlayback() { playback = true; }
+    public void endPlayback() { playback = false; }
+    public boolean isPlayback() { return playback; }
+
+    /** Kinematic drive for scripted playback: exact pose plus the scripted derivative. */
+    public void driveKinematic(Vec3 scriptedPosition, Vec3 scriptedRotation, Vec3 scriptedVelocity,
+                               Vec3 scriptedAngularVelocity) {
+        playback = true;
+        controlled = true;
+        position = scriptedPosition;
+        rotation = scriptedRotation;
+        velocity = scriptedVelocity;
+        angularVelocity = scriptedAngularVelocity;
     }
 
     /** A mouse sample adds bounded momentum; the controller still integrates the resulting motion. */
@@ -48,15 +73,16 @@ public final class SwordDynamics {
 
     /** Target is clamped in player-local coordinates. Invalid delta times are ignored. */
     public void step(Vec3 target, Vec3 targetRotation, double deltaSeconds) {
+        if (playback) return; // the playback script owns the state this tick
         if (!(deltaSeconds > 0) || !Double.isFinite(deltaSeconds)) return;
         int steps = Math.max(1, (int) Math.ceil(deltaSeconds / STEP));
         double dt = Math.min(deltaSeconds / steps, STEP);
         Vec3 desired = controlled ? softJointTarget(target.clampLength(MAX_REACH)) : GUARD;
         Vec3 desiredRotation = controlled ? softAngleTarget(targetRotation) : GUARD_ROTATION;
-        double positionStiffness = 20 * grip.returnStrength / grip.inertia;
-        double positionDamping = 2 * Math.sqrt(positionStiffness);
-        double rotationStiffness = 24 * grip.returnStrength / grip.inertia;
-        double rotationDamping = 2 * Math.sqrt(rotationStiffness);
+        double positionStiffness = POSITION_STIFFNESS * grip.returnStrength / grip.inertia;
+        double positionDamping = DAMPING_RATIO * Math.sqrt(positionStiffness);
+        double rotationStiffness = ROTATION_STIFFNESS * grip.returnStrength / grip.inertia;
+        double rotationDamping = DAMPING_RATIO * Math.sqrt(rotationStiffness);
         for (int i = 0; i < steps; i++) {
             Vec3 accel = desired.subtract(position).multiply(positionStiffness)
                     .subtract(velocity.multiply(positionDamping))

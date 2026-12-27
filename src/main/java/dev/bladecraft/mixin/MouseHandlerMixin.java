@@ -20,6 +20,6 @@ abstract class MouseHandlerMixin {
 
     @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true)
     private void bladecraft$keepWeaponIndependentOfView(CallbackInfo ci) {
-        if (CombatInput.isSwordControlled()) ci.cancel();
+        if (CombatInput.isViewLocked()) ci.cancel();
     }
 }

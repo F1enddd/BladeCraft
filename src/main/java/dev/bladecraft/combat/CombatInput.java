@@ -26,9 +26,12 @@ public final class CombatInput {
     private volatile boolean available;
     private BladeMode.Pose previousPose = dynamics.pose();
     private Vec3 previousVelocity = Vec3.ZERO;
-    private int cooldown;
+    private long ticks;
+    private boolean previousHeld;
     private long blockContactCount;
     private long attackPacketCount;
+    private static final int HIT_COOLDOWN_TICKS = 8;
+    private final java.util.Map<Integer, Long> hitCooldowns = new java.util.HashMap<>();
     private CombatEngine.Assessment lastAssessment = new CombatEngine.Assessment(0, CombatEngine.Severity.MINOR, false);
     private Vec3 previousHandle;
     private Vec3 previousTip;
@@ -59,6 +62,13 @@ public final class CombatInput {
                 && (active.dynamics.isControlled() || active.client.options.keyAttack.isDown());
     }
 
+    /** The camera yields to the weapon while a stroke is held or a trajectory is drawn. */
+    public static boolean isViewLocked() {
+        return active != null && active.canControl()
+                && (active.dynamics.isControlled() || active.client.options.keyAttack.isDown()
+                || active.bladeMode.phase() == BladeMode.Phase.PLANNING);
+    }
+
     private boolean canControl() {
         return client.player != null && client.level != null && client.hasSingleplayerServer()
                 && client.player.isAlive() && !client.player.isSpectator() && !client.player.isUsingItem()
@@ -75,7 +85,7 @@ public final class CombatInput {
     public static BladeMode.Phase toggleBladeMode() {
         if (active == null) return BladeMode.Phase.READY;
         if (active.bladeMode.phase() == BladeMode.Phase.READY) active.bladeMode.begin(active.dynamics.pose());
-        else if (active.bladeMode.phase() == BladeMode.Phase.PLANNING) active.bladeMode.finish();
+        else if (active.bladeMode.phase() == BladeMode.Phase.PLANNING) active.bladeMode.finish(active.dynamics.pose());
         return active.bladeMode.phase();
     }
 
@@ -92,42 +102,57 @@ public final class CombatInput {
     private void suspend() {
         available = false;
         dynamics.reset();
+        weaponController.endPlayback();
         weaponController.clearStrokeDirection();
         previousPose = dynamics.pose();
         previousVelocity = Vec3.ZERO;
+        previousHeld = false;
         animation.reset(dynamics.grip());
+        hitCooldowns.clear();
         previousHandle = previousTip = null;
+        bladeMode.cancel();
     }
 
     private void tick(Minecraft ignored) {
+        ticks++;
         available = canControl();
         AttackInputState.Sample sample = input.collect(client.options.keyAttack.isDown(), available);
         if (!available) {
             suspend();
             if (client.level == null || client.player == null || !client.player.isAlive()) {
                 bladeMode.leaveWorld();
-                cooldown = 0;
             }
             while (gripKey.consumeClick()) { /* discard out-of-context shortcuts */ }
             while (bladeKey.consumeClick()) { /* discard out-of-context shortcuts */ }
             return;
         }
         while (gripKey.consumeClick()) weaponController.setGrip(dynamics.grip() == Grip.ONE_HANDED ? Grip.TWO_HANDED : Grip.ONE_HANDED);
-        weaponController.acceptInput(sample.held(), true, sample.dx(), sample.dy());
-        while (bladeKey.consumeClick()) toggleBladeMode();
-        if (bladeMode.phase() == BladeMode.Phase.PLANNING && sample.held()) {
-            bladeMode.record(new BladeMode.Pose(dynamics.position(), dynamics.rotation()));
+        // Playback owns the weapon; mouse motion must not perturb the scripted strike.
+        if (bladeMode.phase() != BladeMode.Phase.EXECUTING) {
+            weaponController.acceptInput(sample.held(), true, sample.dx(), sample.dy());
         }
-        bladeMode.tick();
+        while (bladeKey.consumeClick()) toggleBladeMode();
+        if (bladeMode.phase() == BladeMode.Phase.PLANNING) {
+            if (sample.held()) {
+                bladeMode.record(new BladeMode.Pose(dynamics.position(), dynamics.rotation()));
+            } else if (previousHeld) {
+                // Releasing the stroke is the natural "drawing finished" gesture.
+                bladeMode.finish(dynamics.pose());
+            }
+        }
+        previousHeld = sample.held();
+        bladeMode.tick(dynamics.pose());
         if (bladeMode.phase() == BladeMode.Phase.EXECUTING) {
-            BladeMode.Pose pose = bladeMode.next();
-            if (pose != null) weaponController.drive(pose);
+            BladeMode.Sample scripted = bladeMode.next();
+            if (scripted != null) weaponController.driveSample(scripted);
+        } else if (weaponController.isPlayback()) {
+            weaponController.endPlayback();
         }
         previousPose = dynamics.pose();
         previousVelocity = dynamics.velocity();
         weaponController.step(1.0 / 20.0);
-        animation.advance(dynamics.isControlled(), dynamics.grip());
-        if (cooldown > 0) cooldown--;
+        // The controlled pose stays visible through planning, playback and recovery.
+        animation.advance(dynamics.isControlled() || bladeMode.phase() != BladeMode.Phase.READY, dynamics.grip());
         detectContacts();
     }
 
@@ -135,16 +160,23 @@ public final class CombatInput {
         if (active == null || player != active.client.player || !active.animation.visible() || !active.canControl()) return null;
         double t = Math.clamp(partialTick, 0, 1);
         PlayerSpace space = PlayerFrames.capture(player, (float) t);
+        boolean playback = active.weaponController.isPlayback();
+        // During playback the recorded rotation defines the blade axis; velocity-based
+        // blending would silently replace the drawn trajectory with a motion shortcut.
+        Vec3 velocity = playback ? Vec3.ZERO : active.previousVelocity.lerp(active.dynamics.velocity(), t);
+        Vec3 stroke = playback ? Vec3.ZERO : active.weaponController.renderStrokeDirection(t);
         HandPose pose = HandPose.solve(space, active.previousPose.interpolate(active.dynamics.pose(), t),
-                active.previousVelocity.lerp(active.dynamics.velocity(), t),
-                active.weaponController.renderStrokeDirection(t), active.animation.support(t));
+                velocity, stroke, active.animation.support(t));
         return new PlayerFrames.View(space, pose, active.animation.weight(t));
     }
 
     private void detectContacts() {
         PlayerSpace frame = PlayerFrames.capture(client.player, 1);
-        WeaponTransform weapon = HandPose.solve(frame, dynamics.pose(), dynamics.velocity(),
-                weaponController.strokeDirection(), animation.support(1)).weapon();
+        boolean playback = weaponController.isPlayback();
+        WeaponTransform weapon = HandPose.solve(frame, dynamics.pose(),
+                playback ? Vec3.ZERO : dynamics.velocity(),
+                playback ? Vec3.ZERO : weaponController.strokeDirection(),
+                animation.support(1)).weapon();
         Vec3 handle = frame.world(weapon.edge());
         Vec3 tip = frame.world(weapon.tip());
         if (previousTip == null || previousHandle == null) {
@@ -165,6 +197,8 @@ public final class CombatInput {
                     Direction face = block.getDirection();
                     Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
                     dynamics.collide(frame.localDirection(normal), .08);
+                    // A scripted strike stops at the wall instead of slicing through it.
+                    if (playback) bladeMode.cancel();
                     break;
                 }
             }
@@ -176,11 +210,14 @@ public final class CombatInput {
                 Vec3 movement = tip.subtract(previousTip).multiply(20);
                 CombatEngine.Assessment assessment = combatEngine.assess(
                         client.player.getMainHandItem(), entity, movement.length(), movement, frame.worldDirection(weapon.axis()));
-                if (hit && bladeMode.phase() != BladeMode.Phase.PLANNING && cooldown == 0 && assessment.eligible()) {
+                Long lastHit = hitCooldowns.get(entity.getId());
+                boolean cooling = lastHit != null && ticks - lastHit < HIT_COOLDOWN_TICKS;
+                if (hit && bladeMode.phase() != BladeMode.Phase.PLANNING && !cooling && assessment.eligible()) {
                     lastAssessment = assessment;
                     if (combatEngine.applyVanillaAttack(client, entity)) {
                         attackPacketCount++;
-                        cooldown = 8;
+                        if (hitCooldowns.size() > 128) hitCooldowns.clear();
+                        hitCooldowns.put(entity.getId(), ticks);
                         break;
                     }
                 }

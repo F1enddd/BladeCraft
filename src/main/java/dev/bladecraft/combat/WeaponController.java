@@ -8,6 +8,7 @@ public final class WeaponController {
     private static final double STROKE_RELEASE_SECONDS = .20;
     private final SwordDynamics dynamics = new SwordDynamics();
     private final MouseMotionFilter mouseFilter = new MouseMotionFilter();
+    private BladeMode.Pose playbackPose;
     private Vec3 target = SwordDynamics.GUARD;
     private Vec3 targetRotation = SwordDynamics.GUARD_ROTATION;
     private Vec3 strokeDirection = Vec3.ZERO;
@@ -20,6 +21,8 @@ public final class WeaponController {
     public SwordDynamics dynamics() { return dynamics; }
     public Vec3 targetRotation() { return targetRotation; }
     public Vec3 strokeDirection() { return strokeDirection; }
+    /** True while Blade Mode playback scripts the pose kinematically. */
+    public boolean isPlayback() { return playbackPose != null; }
     /** Interpolates the low-rate controller sample for every rendered frame. */
     public Vec3 renderStrokeDirection(double partialTick) {
         return previousStrokeDirection.lerp(strokeDirection, Math.clamp(partialTick, 0, 1));
@@ -46,23 +49,31 @@ public final class WeaponController {
             strokeTarget = new Vec3(mouseDx, -mouseDy, 0).multiply(1.0 / mouseLength);
             strokeTargetStrength = Math.clamp(rawMouseLength / 24.0, 0, 1);
             strokeHold = STROKE_HOLD_SECONDS;
-            dynamics.addMouseImpulse(new Vec3(mouseDx * .028, -mouseDy * .028, 0));
+            dynamics.addMouseImpulse(new Vec3(mouseDx * .048, -mouseDy * .048, 0));
         }
-        target = SwordDynamics.softJointTarget(target.add(new Vec3(mouseDx * .012, -mouseDy * .012, 0)).clampLength(1.45));
+        target = SwordDynamics.softJointTarget(target.add(new Vec3(mouseDx * .022, -mouseDy * .022, 0)).clampLength(1.45));
         targetRotation = SwordDynamics.softAngleTarget(targetRotation.add(
-                new Vec3(-mouseDy * .02, mouseDx * .02, mouseDx * .0015)));
+                new Vec3(-mouseDy * .03, mouseDx * .03, mouseDx * .002)));
     }
 
-    public void drive(BladeMode.Pose pose) {
+    /** Blade Mode playback: the recorded script owns position, rotation and velocity. */
+    public void driveSample(BladeMode.Sample sample) {
         mouseFilter.reset();
         clearStrokeDirection();
-        dynamics.setControlled(true);
-        target = pose.position();
-        targetRotation = pose.rotation();
+        playbackPose = sample.pose();
+        dynamics.driveKinematic(sample.pose().position(), sample.pose().rotation(),
+                sample.velocity(), sample.angularVelocity());
+    }
+
+    /** Hands the state back to the spring after playback ends or is cancelled. */
+    public void endPlayback() {
+        playbackPose = null;
+        dynamics.endPlayback();
     }
 
     public void step(double deltaSeconds) {
         previousStrokeDirection = strokeDirection;
+        if (playbackPose != null) return; // the script already placed the weapon this tick
         advanceStroke(deltaSeconds);
         dynamics.step(target, targetRotation, deltaSeconds);
     }
