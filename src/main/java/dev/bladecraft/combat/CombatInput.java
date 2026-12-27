@@ -127,6 +127,8 @@ public final class CombatInput {
             return;
         }
         while (gripKey.consumeClick()) weaponController.setGrip(dynamics.grip() == Grip.ONE_HANDED ? Grip.TWO_HANDED : Grip.ONE_HANDED);
+        // The roll channel and the rendered edge basis must agree on the main-hand side.
+        weaponController.setMainSide(client.player.getMainArm() == net.minecraft.world.entity.HumanoidArm.LEFT ? -1 : 1);
         // The scripted phases own the weapon; mouse motion must not perturb them.
         BladeMode.Phase phase = bladeMode.phase();
         if (phase == BladeMode.Phase.READY || phase == BladeMode.Phase.RECOVERY) {

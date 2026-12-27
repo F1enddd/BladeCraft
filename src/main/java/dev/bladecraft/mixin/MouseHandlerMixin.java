@@ -12,9 +12,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class MouseHandlerMixin {
     @Shadow private double xpos;
     @Shadow private double ypos;
+    @Shadow private boolean ignoreFirstMove;
 
     @Inject(method = "onMove", at = @At("HEAD"))
     private void bladecraft$captureMouse(long window, double x, double y, CallbackInfo ci) {
+        // Vanilla discards the re-grab jump via ignoreFirstMove (it only re-seeds the
+        // cursor position); capturing it anyway would throw a phantom impulse into the
+        // sword physics every time the mouse is grabbed or focus returns.
+        if (ignoreFirstMove) return;
         CombatInput.onMouseMove(x - xpos, y - ypos);
     }
 

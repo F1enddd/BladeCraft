@@ -20,8 +20,12 @@ public final class SwordDynamics {
     private static final Vec3 JOINT_MIN = new Vec3(-0.88, -0.82, 0.08);
     private static final Vec3 JOINT_MAX = new Vec3(0.94, 0.68, 1.36);
     private static final double JOINT_MARGIN = 0.12;
-    private static final Vec3 ANGLE_MIN = new Vec3(-2.4, -1.55, -1.2);
-    private static final Vec3 ANGLE_MAX = new Vec3(1.35, 1.55, 1.2);
+    // Elevation limits stop short of the +/-90 deg gimbal pole of the elevation/yaw
+    // parametrisation: exactly at the pole the yaw channel stops moving the tip, so a
+    // diagonal stroke collapsed into a pure vertical one. cos(70 deg) ~ 0.34 keeps the
+    // yaw authority alive at the extremes of both strokes.
+    private static final Vec3 ANGLE_MIN = new Vec3(-2.08, -1.55, -3.0);
+    private static final Vec3 ANGLE_MAX = new Vec3(0.45, 1.55, 3.0);
     private static final double ANGLE_MARGIN = 0.12;
 
     /** Joint and wrist angle envelopes shared with the scripted Blade Mode recorder. */

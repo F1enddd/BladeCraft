@@ -69,8 +69,11 @@ class BladeModeDrawTrajectoryTest {
         BladeMode.Pose live = new SwordDynamics().pose();
         mode.begin(live, 1);
         for (int tick = 0; tick < 6; tick++) mode.planningSample();
-        for (int tick = 0; tick < 10; tick++) { mode.acceptMouse(25, 0); mode.planningSample(); }
-        for (int tick = 0; tick < 10; tick++) { mode.acceptMouse(0, -25); mode.planningSample(); }
+        // The stroke stays inside the honest reach envelope: the far corner of the old
+        // 25 px drawing sat outside the arm's reach sphere, so the pen slid along the
+        // boundary and the last segment measured the boundary transient, not the cut.
+        for (int tick = 0; tick < 8; tick++) { mode.acceptMouse(25, 0); mode.planningSample(); }
+        for (int tick = 0; tick < 8; tick++) { mode.acceptMouse(0, -25); mode.planningSample(); }
         live = mode.planningSample().pose();
         // Corner detection still works in tip space: the turn becomes a waypoint.
         assertTrue(mode.path().size() >= 4, "a 90 degree turn must produce a corner waypoint");
@@ -115,6 +118,39 @@ class BladeModeDrawTrajectoryTest {
         assertTrue(previous.position().x() >= min.x() && previous.position().x() <= max.x());
         assertTrue(previous.position().y() >= min.y() && previous.position().y() <= max.y());
         assertTrue(previous.position().z() >= min.z() && previous.position().z() <= max.z());
+    }
+
+    @Test void penRestsOnTheReachBoundaryWithoutJitterAndStaysReachable() {
+        BladeMode mode = new BladeMode();
+        mode.begin(new SwordDynamics().pose(), 1);
+        for (int tick = 0; tick < 6; tick++) mode.planningSample();
+        BladeMode.Pose previous = null;
+        for (int tick = 0; tick < 40; tick++) {
+            mode.acceptMouse(120, -60); // push far past the reach envelope and keep pushing
+            BladeMode.Sample sample = mode.planningSample();
+            if (tick >= 30 && previous != null) {
+                assertTrue(sample.pose().position().subtract(previous.position()).length() < .01,
+                        "a resting pen must converge on the boundary, not jitter: tick " + tick);
+            }
+            previous = sample.pose();
+        }
+        // The pen is the tip: it must rest exactly on the arm's reach sphere.
+        Vec3 shoulder = new Vec3(1 * .3, 0, .05);
+        assertTrue(previous.position().subtract(shoulder).length() <= 2 * HandPose.BONE + 1e-6,
+                "the resting tip must be exactly reachable");
+    }
+
+    @Test void pullingThePenBackIntoReachReturnsItToTheStrikePlane() {
+        BladeMode mode = new BladeMode();
+        mode.begin(new SwordDynamics().pose(), 1);
+        for (int tick = 0; tick < 6; tick++) mode.planningSample();
+        for (int tick = 0; tick < 30; tick++) { mode.acceptMouse(120, -60); mode.planningSample(); }
+        for (int tick = 0; tick < 24; tick++) { mode.acceptMouse(-60, 30); mode.planningSample(); }
+        BladeMode.Sample sample = mode.planningSample();
+        Vec3 tip = sample.pose().position()
+                .add(WeaponTransform.localAxis(sample.pose().rotation(), 1).multiply(WeaponTransform.LENGTH));
+        assertEquals(BladeMode.PLANE_Z, tip.z(), .08,
+                "an in-reach pen must ride the strike plane again");
     }
 
     private static double distanceToPolyline(Vec3 point, List<Vec3> waypoints) {

@@ -57,10 +57,16 @@ class SwordDynamicsTest {
         assertTrue(quickAxis.y() > .3,
                 "the blade keeps its natural elevation instead of lying flat sideways");
 
+        double rollBefore = quick.dynamics().rotation().z();
         quick.acceptInput(true, true, 0, -28);
         quick.step(.05);
-        assertEquals(SwordDynamics.GUARD_ROTATION.z(), quick.dynamics().rotation().z(), 1e-9,
-                "a sudden change of direction must not roll the blade edge-on");
+        double rollAfter = quick.dynamics().rotation().z();
+        // The wrist roll now deliberately tracks the cut plane, but only at a bounded,
+        // spring-smoothed pace - it must never snap edge-on on a direction change.
+        assertTrue(Math.abs(rollAfter - rollBefore) < .25,
+                "the wrist roll must stay spring-smoothed on a direction change");
+        assertTrue(rollAfter >= SwordDynamics.angleMin().z() && rollAfter <= SwordDynamics.angleMax().z(),
+                "the wrist roll stays inside its limits");
     }
 
     @Test void aSharpMouseImpulseDoesNotMakeTheSwordOscillateAroundItsTarget() {
@@ -114,8 +120,19 @@ class SwordDynamicsTest {
             assertTrue(axis.dot(expected) > .5, () -> pixels + " produced only " + axis);
             if (pixels.y() == 0) {
                 assertTrue(axis.y() > .3, () -> "a horizontal stroke must never lay the blade flat sideways: " + axis);
-                assertEquals(SwordDynamics.GUARD_ROTATION.z(), controller.dynamics().rotation().z(), 1e-9,
-                        "horizontal strokes must not accumulate edge roll");
+                if (pixels.x() > 0) {
+                    // A rightward cut from the guard already leads with the edge; the
+                    // wrist must hold its pose instead of spinning.
+                    assertTrue(Math.abs(controller.dynamics().rotation().z() - SwordDynamics.GUARD_ROTATION.z()) < .2,
+                            "a rightward stroke must not spin the edge roll: "
+                                    + controller.dynamics().rotation().z());
+                } else {
+                    // A leftward cut is a backhand: the wrist deliberately rolls toward
+                    // the reversed cut plane, but only inside the wrist envelope.
+                    double roll = controller.dynamics().rotation().z();
+                    assertTrue(roll >= SwordDynamics.angleMin().z() && roll <= SwordDynamics.angleMax().z(),
+                            "a leftward stroke must roll the edge inside the wrist limits: " + roll);
+                }
             }
         }
     }

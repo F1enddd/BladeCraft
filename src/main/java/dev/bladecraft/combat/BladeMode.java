@@ -47,9 +47,9 @@ public final class BladeMode {
     private static final Vec3 STANCE = new Vec3(0, .15, PLANE_Z);
     /** Forward component kept in the blade axis so the cut always points out of the body. */
     private static final Vec3 CUT_FORWARD = new Vec3(0, 0, .35);
-    /** Smallest sideways cursor motion per tick that re-aims the cutting edge. */
+    /** Smallest drawn motion per tick that re-aims the cutting edge. */
     private static final double AIM_THRESHOLD = .04;
-    /** Fastest the cutting edge may re-aim per tick; keeps the scripted wrist gliding. */
+    /** Fastest the blade axis may re-aim per tick; keeps the scripted wrist gliding. */
     private static final double AIM_RATE = .35;
     private static final double CLIENT_TICK_SECONDS = .05;
     private final List<Pose> path = new ArrayList<>();
@@ -62,7 +62,8 @@ public final class BladeMode {
     private int planningSamples;
     private int side = 1;
     private Vec3 cursor = Vec3.ZERO;
-    private Vec3 cursorTarget = Vec3.ZERO;
+    private Vec3 intent = Vec3.ZERO;
+    private Vec3 lastIntent = Vec3.ZERO;
     private Vec3 lastCursor = Vec3.ZERO;
     private Vec3 drawingAxis = new Vec3(0, 0, 1);
     private Vec3 lastPosition = Vec3.ZERO;
@@ -101,7 +102,8 @@ public final class BladeMode {
         cursor = initial.position().add(axis.multiply(WeaponTransform.LENGTH));
         // The first stroke starts from the planning stance, so every drawing owns the
         // whole strike envelope. The cursor glides there at its bounded speed - no jump.
-        cursorTarget = planePoint(STANCE);
+        intent = planePoint(STANCE);
+        lastIntent = intent;
         lastCursor = cursor;
         drawingAxis = axis;
         lastPosition = initial.position();
@@ -109,11 +111,11 @@ public final class BladeMode {
         path.add(initial);
     }
 
-    /** Feeds one client tick of held mouse motion into the drawing cursor. */
+    /** Feeds one client tick of held mouse motion into the drawing intent. */
     public void acceptMouse(double dx, double dy) {
         if (phase != Phase.PLANNING) return;
         if (!Double.isFinite(dx) || !Double.isFinite(dy)) return;
-        cursorTarget = planePoint(cursorTarget.add(new Vec3(dx * DRAW_SCALE, -dy * DRAW_SCALE, 0)));
+        intent = planePoint(intent.add(new Vec3(dx * DRAW_SCALE, -dy * DRAW_SCALE, 0)));
     }
 
     /**
@@ -123,21 +125,35 @@ public final class BladeMode {
     public Sample planningSample() {
         if (phase != Phase.PLANNING) return null;
         planningSamples++;
-        Vec3 travel = cursorTarget.subtract(cursor);
-        double distance = travel.length();
-        double maxStep = CURSOR_SPEED * CLIENT_TICK_SECONDS;
-        cursor = distance <= maxStep ? cursorTarget
-                : cursor.add(travel.multiply(maxStep / distance));
-        // Re-aim the edge only from sideways motion on the plane; the approach glide
-        // toward the plane itself must not swing the blade around.
-        Vec3 sideways = cursor.subtract(lastCursor);
-        if (Math.hypot(sideways.x(), sideways.y()) > AIM_THRESHOLD) {
-            Vec3 targetAxis = new Vec3(sideways.x(), sideways.y(), 0).normalized().add(CUT_FORWARD).normalized();
+        // The drawn direction drives the cut: the axis follows the drawing motion taken
+        // straight from the mouse intent, never from clamped state, so a stalled pen
+        // cannot lock the aim.
+        Vec3 drawn = intent.subtract(lastIntent);
+        lastIntent = intent;
+        if (Math.hypot(drawn.x(), drawn.y()) > AIM_THRESHOLD) {
+            Vec3 targetAxis = new Vec3(drawn.x(), drawn.y(), 0).normalized().add(CUT_FORWARD).normalized();
             drawingAxis = turnTowards(drawingAxis, targetAxis, AIM_RATE);
         }
+        // The pen glides toward the drawn intent.
+        Vec3 travel = intent.subtract(cursor);
+        double distance = travel.length();
+        double maxStep = CURSOR_SPEED * CLIENT_TICK_SECONDS;
+        if (distance > maxStep) cursor = cursor.add(travel.multiply(maxStep / distance));
+        // Reach correction: tilt the wrist just enough that the clamped handle points
+        // at the pen again, so the tip lands on the drawn line wherever the arm's reach
+        // shell allows; the tilt persists in drawingAxis so it accumulates over ticks,
+        // and the pen only yields where the wrist limits truly end.
         Vec3 rotation = WeaponTransform.localRotationFor(drawingAxis, side);
         Vec3 axis = WeaponTransform.localAxis(rotation, side);
         Vec3 handle = clampHandle(cursor.subtract(axis.multiply(WeaponTransform.LENGTH)));
+        Vec3 reach = cursor.subtract(handle);
+        if (reach.lengthSquared() > 1e-9) {
+            drawingAxis = turnTowards(drawingAxis, reach.normalized(), AIM_RATE);
+            rotation = WeaponTransform.localRotationFor(drawingAxis, side);
+            axis = WeaponTransform.localAxis(rotation, side);
+            handle = clampHandle(cursor.subtract(axis.multiply(WeaponTransform.LENGTH)));
+        }
+        cursor = handle.add(axis.multiply(WeaponTransform.LENGTH));
         Vec3 velocity = handle.subtract(lastPosition).multiply(1.0 / CLIENT_TICK_SECONDS);
         Vec3 angularVelocity = rotation.subtract(lastRotation).multiply(1.0 / CLIENT_TICK_SECONDS);
         Pose pose = new Pose(handle, rotation);
@@ -157,13 +173,11 @@ public final class BladeMode {
         return result.lengthSquared() < 1e-12 ? to.normalized() : result.normalized();
     }
 
+    /** Envelope of the drawing plane in player-local space, pinned to the strike plane. */
     private Vec3 planePoint(Vec3 point) {
         double xMin = side > 0 ? -DRAW_CROSS_X : -DRAW_FORWARD_X;
         double xMax = side > 0 ? DRAW_FORWARD_X : DRAW_CROSS_X;
-        return new Vec3(
-                Math.clamp(point.x(), xMin, xMax),
-                Math.clamp(point.y(), DRAW_Y_MIN, DRAW_Y_MAX),
-                PLANE_Z);
+        return new Vec3(Math.clamp(point.x(), xMin, xMax), Math.clamp(point.y(), DRAW_Y_MIN, DRAW_Y_MAX), PLANE_Z);
     }
 
     /** Keeps the scripted wrist inside the physical joint box and the arm's reach sphere. */

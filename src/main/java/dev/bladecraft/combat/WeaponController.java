@@ -19,11 +19,15 @@ public final class WeaponController {
     private static final double SWING_IMPULSE = .13;
     // Hand throw: mouse pixels to added grip velocity (m/s) per sample.
     private static final double POSITION_IMPULSE = .055;
+    // Wrist roll re-aims at a bounded pace so the edge follows the cut plane without
+    // ever snapping or spinning (the old defect that spun the edge on horizontal strokes).
+    private static final double ROLL_RATE = .35;
     private final SwordDynamics dynamics = new SwordDynamics();
     private final MouseMotionFilter mouseFilter = new MouseMotionFilter();
     private BladeMode.Pose playbackPose;
     private Vec3 target = SwordDynamics.GUARD;
     private Vec3 targetRotation = SwordDynamics.GUARD_ROTATION;
+    private int mainSide = 1;
 
     public SwordDynamics dynamics() { return dynamics; }
     public Vec3 targetRotation() { return targetRotation; }
@@ -31,6 +35,9 @@ public final class WeaponController {
     public boolean isPlayback() { return playbackPose != null; }
 
     public void setGrip(Grip grip) { dynamics.setGrip(grip); }
+
+    /** Mirrors the player's main hand so the roll channel agrees with the rendered basis. */
+    public void setMainSide(int side) { mainSide = side == 0 ? 1 : side; }
 
     public void acceptInput(boolean attackHeld, boolean swordInMainHand, double mouseDx, double mouseDy) {
         if (!dynamics.isControlled()) {
@@ -56,10 +63,23 @@ public final class WeaponController {
         }
         target = SwordDynamics.softJointTarget(target.add(
                 new Vec3(filteredDx * POSITION_GAIN, -filteredDy * POSITION_GAIN, 0)).clampLength(1.45));
-        // Pitch and yaw follow the mouse; the edge roll is owned by the guard pose,
-        // never accumulated from horizontal motion (that spun the edge during strokes).
+        // Pitch and yaw follow the mouse; the roll target now tracks the stroke plane:
+        // the wrist turns the cutting edge into the direction the tip is being swung,
+        // like a real slash. It is rate-limited and clamped, so it never tumbles.
         targetRotation = SwordDynamics.softAngleTarget(targetRotation.add(
                 new Vec3(-filteredDy * ROTATION_GAIN, filteredDx * ROTATION_GAIN, 0)));
+        targetRotation = trackEdge(targetRotation, filteredDx, filteredDy);
+    }
+
+    /** Moves the roll target toward the swing-plane roll along the shortest path. */
+    private Vec3 trackEdge(Vec3 rotation, double filteredDx, double filteredDy) {
+        double lead = WeaponTransform.leadYaw(dynamics.velocity().x());
+        Vec3 swing = WeaponTransform.swingTipVelocity(filteredDx, filteredDy, rotation, mainSide, lead);
+        double desiredRoll = WeaponTransform.rollForEdge(rotation, swing, mainSide, lead);
+        if (Double.isNaN(desiredRoll)) return rotation; // negligible motion: hold the wrist
+        double delta = Math.IEEEremainder(desiredRoll - rotation.z(), 2 * Math.PI);
+        double roll = rotation.z() + Math.clamp(delta, -ROLL_RATE, ROLL_RATE);
+        return new Vec3(rotation.x(), rotation.y(), roll);
     }
 
     /** Blade Mode playback: the recorded script owns position, rotation and velocity. */

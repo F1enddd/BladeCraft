@@ -22,7 +22,7 @@ public record WeaponTransform(Vec3 handle, Vec3 axis, Vec3 across) {
         // Fast hand motion yaws the blade slightly into the stroke. The lead is yaw-only:
         // blending the axis toward the raw velocity vector pulled the elevation down and
         // laid the blade flat sideways on horizontal strokes.
-        double leadYaw = Math.clamp(velocity.x() * .1, -.5, .5);
+        double leadYaw = leadYaw(velocity.x());
         Vec3 axis = PlayerSpace.turn(new Vec3(0, Math.sin(elevation), Math.cos(elevation)), yaw + leadYaw);
         Vec3 across = edgeBasis(axis, yaw + leadYaw, roll);
         Vec3 p = pose.position();
@@ -56,6 +56,46 @@ public record WeaponTransform(Vec3 handle, Vec3 axis, Vec3 across) {
         double elevation = bend(Math.PI / 4 + rotation.x());
         double yaw = bend(rotation.y() + side * Math.PI / 12);
         return PlayerSpace.turn(new Vec3(0, Math.sin(elevation), Math.cos(elevation)), yaw);
+    }
+
+    /** The shared yaw-into-stroke lead so the controller and the renderer agree exactly. */
+    public static double leadYaw(double handVelocityX) {
+        return Math.clamp(handVelocityX * .1, -.5, .5);
+    }
+
+    /**
+     * Tip velocity direction the current mouse gesture intends, in player-local space.
+     * Derived from the same axis parametrisation the blade uses: mouse dx yaws the
+     * blade, mouse dy pitches it (screen up lifts the tip). The wrist roll target is
+     * computed against this direction so the cutting edge leads the cut.
+     */
+    public static Vec3 swingTipVelocity(double mouseDx, double mouseDy, Vec3 rotation, int side, double handVelocityX) {
+        double elevation = bend(Math.PI / 4 + rotation.x());
+        double yaw = bend(rotation.y() + side * Math.PI / 12) + leadYaw(handVelocityX);
+        double ce = Math.cos(elevation);
+        double se = Math.sin(elevation);
+        double cy = Math.cos(yaw), sy = Math.sin(yaw);
+        double pitchRate = -mouseDy; // screen up (dy < 0) raises the elevation
+        return new Vec3(mouseDx * cy * ce, pitchRate * ce,
+                -mouseDx * sy * ce - pitchRate * se);
+    }
+
+    /**
+     * Wrist roll whose rendered edge matches the given swing direction. Returns the
+     * unbounded angle in the same convention edgeBasis uses (roll rotates the flat
+     * reference toward axis x flat); callers rate-limit and clamp it to wrist limits.
+     */
+    public static double rollForEdge(Vec3 rotation, Vec3 swing, int side, double handVelocityX) {
+        if (swing.lengthSquared() < 1e-9) return Double.NaN;
+        double yaw = bend(rotation.y() + side * Math.PI / 12) + leadYaw(handVelocityX);
+        double elevation = bend(Math.PI / 4 + rotation.x());
+        Vec3 axis = PlayerSpace.turn(new Vec3(0, Math.sin(elevation), Math.cos(elevation)), yaw);
+        Vec3 flat = reject(PlayerSpace.turn(new Vec3(1, 0, 0), yaw), axis);
+        if (flat.lengthSquared() < 1e-8) return Double.NaN;
+        flat = flat.normalized();
+        Vec3 normal = axis.cross(flat);
+        Vec3 direction = swing.normalized();
+        return Math.atan2(direction.dot(normal), direction.dot(flat));
     }
 
     /** Wrist rotation whose blade axis matches the desired local axis, within the wrist limits. */
