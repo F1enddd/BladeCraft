@@ -1,5 +1,7 @@
 # Передача работы: BladeCraft, этап 2 (экранный удар)
 
+> Архив на начало экранного удара. Список работ и ограничения ниже устарели; актуальны `PROJECT_STATUS.md` и `ARCHITECTURE.md`.
+
 Обновлено: 2026-12-27. Использовать вместе с `AGENTS.md`, `BLADECRAFT_ROADMAP.md`, `docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`, `docs/TEST_PLAN.md`, `docs/TEST_LAB.md` и `prompts/02_COMBAT_BLADE_MODE.md`.
 
 ## Смена цели этапа (важно)

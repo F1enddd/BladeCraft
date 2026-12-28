@@ -68,11 +68,14 @@ public final class BladeModeClient {
     private static SlashShape.Point cursor;
     private static int drag, committed, index;
     private static double progress, lastTime, recoveryEnd;
+    private static double enteredAt, executedAt = Double.NEGATIVE_INFINITY;
 
     private BladeModeClient() {}
 
     public static boolean active() { return phase != Phase.IDLE; }
     public static boolean planning() { return phase == Phase.PLANNING; }
+    public static double secondsPlanning() { return Blaze3D.getTime() - enteredAt; }
+    public static double secondsSinceExecution() { return Blaze3D.getTime() - executedAt; }
     public static List<Segment> segments() { return segments; }
     public static SlashShape.Point cursor() { return cursor; }
 
@@ -105,6 +108,7 @@ public final class BladeModeClient {
         cursor = new SlashShape.Point(minecraft.getWindow().getGuiScaledWidth() / 2.0,
                 minecraft.getWindow().getGuiScaledHeight() / 2.0);
         phase = Phase.PLANNING;
+        enteredAt = Blaze3D.getTime();
         integrated.execute(() -> {
             previousTickRate = integrated.tickRateManager().tickrate();
             integrated.tickRateManager().setTickRate(SLOW_TICK_RATE);
@@ -216,6 +220,7 @@ public final class BladeModeClient {
             return;
         }
         phase = Phase.EXECUTING;
+        executedAt = Blaze3D.getTime();
         index = 0;
         swing();
     }

@@ -98,6 +98,7 @@ public final class StrokeClient {
         if (STROKE.isActive() && !canStroke()) STROKE.release(now);
         refreshViewport();
         BladeModeClient.update();
+        CameraLock.update(STROKE.isActive() && !BladeModeClient.active());
         STROKE.update();
         STROKE.prune(now);
         BladeHits.attackPending();
