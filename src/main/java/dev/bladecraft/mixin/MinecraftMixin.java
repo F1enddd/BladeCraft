@@ -17,12 +17,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class MinecraftMixin {
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void bladecraft$noAttackDuringStroke(CallbackInfoReturnable<Boolean> cir) {
-        if (StrokeClient.stroke().isActive()) cir.setReturnValue(false);
+        if (StrokeClient.locksCamera()) cir.setReturnValue(false);
     }
 
     @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void bladecraft$noDestroyDuringStroke(boolean bl, CallbackInfo ci) {
-        if (StrokeClient.stroke().isActive()) ci.cancel();
+        if (StrokeClient.locksCamera()) ci.cancel();
     }
 
     @Inject(method = "setWindowActive", at = @At("TAIL"))

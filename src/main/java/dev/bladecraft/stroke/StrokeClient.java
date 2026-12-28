@@ -1,9 +1,13 @@
 package dev.bladecraft.stroke;
 
 import com.mojang.blaze3d.Blaze3D;
+import dev.bladecraft.blade.BladeModeClient;
+import dev.bladecraft.combat.CombatEngine;
+import dev.bladecraft.combat.ScreenRays;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.SwordItem;
+import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -19,6 +23,8 @@ public final class StrokeClient {
     private static boolean pressContextValid;
 
     private static boolean twoHanded;
+    /** How far from the eye a block stops the blade. */
+    private static final double BLADE_REACH = 2;
 
     private StrokeClient() {}
 
@@ -46,6 +52,10 @@ public final class StrokeClient {
     public static void onMouseButton(int button, int action) {
         if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return;
         double now = Blaze3D.getTime();
+        if (BladeModeClient.active()) {
+            if (action != GLFW.GLFW_REPEAT) BladeModeClient.onButton(action == GLFW.GLFW_PRESS && pressContextValid);
+            return;
+        }
         if (action == GLFW.GLFW_PRESS) {
             if (pressContextValid && canStroke()) {
                 refreshViewport();
@@ -58,11 +68,28 @@ public final class StrokeClient {
 
     /** Raw mouse-move callback with window-pixel deltas; ignored unless a stroke is live. */
     public static void onMouseMove(double deltaX, double deltaY) {
-        if (!STROKE.isActive()) return;
+        if (!STROKE.isActive() && !BladeModeClient.planning()) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (!minecraft.isWindowActive()) return;
         double scale = viewportScale(minecraft);
-        STROKE.move(deltaX * scale, deltaY * scale, Blaze3D.getTime());
+        if (BladeModeClient.active()) {
+            BladeModeClient.onMouseMove(deltaX * scale, deltaY * scale);
+            return;
+        }
+        StrokePoint head = STROKE.head();
+        double[] end = WallStop.resolve(head.x(), head.y(),
+                Math.clamp(head.x() + deltaX * scale, 0, STROKE.width()),
+                Math.clamp(head.y() + deltaY * scale, 0, STROKE.height()),
+                (x, y) -> wallAt(minecraft, x, y));
+        STROKE.move(end[0] - head.x(), end[1] - head.y(), Blaze3D.getTime());
+    }
+
+    /** True when a solid block is within reach of the blade under this screen point. */
+    private static boolean wallAt(Minecraft minecraft, double x, double y) {
+        if (minecraft.level == null || minecraft.player == null) return false;
+        Vec3 eye = minecraft.gameRenderer.getMainCamera().getPosition();
+        Vec3 end = eye.add(ScreenRays.direction(minecraft, x, y).scale(BLADE_REACH));
+        return CombatEngine.stopAtWall(minecraft.level, minecraft.player, eye, end) != end;
     }
 
     /** Per-frame bookkeeping: end stale strokes, track viewport changes, advance fade and aim. */
@@ -70,16 +97,18 @@ public final class StrokeClient {
         double now = Blaze3D.getTime();
         if (STROKE.isActive() && !canStroke()) STROKE.release(now);
         refreshViewport();
+        BladeModeClient.update();
         STROKE.update();
         STROKE.prune(now);
         BladeHits.attackPending();
     }
 
     /** The frame's accumulated camera deltas must not turn the player while a stroke is live. */
-    public static boolean locksCamera() { return STROKE.isActive(); }
+    public static boolean locksCamera() { return STROKE.isActive() || BladeModeClient.active(); }
 
     public static void onWindowFocus(boolean focused) {
         if (!focused) STROKE.release(Blaze3D.getTime());
+        if (!focused) BladeModeClient.onButton(false);
     }
 
     /** A stroke may start only with an idle in-game client holding a sword in the main hand. */

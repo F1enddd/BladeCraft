@@ -2,12 +2,11 @@ package dev.bladecraft.stroke;
 
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.bladecraft.combat.CombatEngine;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -31,8 +30,9 @@ final class BladeHits {
     private static final int REHIT_TICKS = 13;
     /** A touch counts as a cut from this mouse speed, in screen heights per second. */
     private static final double MIN_CUT_SPEED = 1.5;
-    /** Mobs already hit by the contact that is still going on. */
-    private static final Set<Integer> struck = new HashSet<>();
+    /** Contacts that are still going on, each judged once on entry. */
+    private static final CutGate gate = new CutGate();
+    private static double lastSweep;
     private static final Map<Integer, Long> lastHit = new HashMap<>();
     private static final Set<Entity> pending = new LinkedHashSet<>();
     private static double press = Double.NaN;
@@ -52,32 +52,33 @@ final class BladeHits {
         Vec3 from = world(camera, view, grip, widen), to = world(camera, view, tip, widen);
         if (press != stroke.pressedAt()) {
             press = stroke.pressedAt();
-            struck.clear();
+            gate.clear();
+            lastSweep = stroke.pressedAt();
             lastGrip = from;
             lastTip = to;
         }
         Vec3 oldGrip = lastGrip, oldTip = lastTip;
         lastGrip = from;
         lastTip = to;
-        if (stroke.path().size() < 2) return; // pressing alone is not a cut
+        double now = Blaze3D.getTime(), previousSweep = lastSweep;
+        lastSweep = now;
 
         AABB swept = new AABB(from, to).minmax(new AABB(oldGrip, oldTip)).inflate(.5);
-        boolean fastEnough = stroke.speed(Blaze3D.getTime()) >= MIN_CUT_SPEED;
         Set<Integer> touched = new HashSet<>();
         long time = minecraft.level.getGameTime();
-        for (Entity entity : minecraft.level.getEntities(player, swept, e -> e instanceof LivingEntity
-                && e.isAlive() && e.isAttackable() && !e.isSpectator())) {
+        for (Entity entity : minecraft.level.getEntities(player, swept, CombatEngine::isTarget)) {
             if (!player.hasLineOfSight(entity)) continue;
             AABB box = entity.getBoundingBox();
             for (int step = 0; step <= STEPS; step++) {
                 double f = step / (double) STEPS;
                 Vec3 a = oldGrip.lerp(from, f), b = oldTip.lerp(to, f);
+                b = CombatEngine.stopAtWall(minecraft.level, player, a, b);
                 if (box.contains(a) || box.clip(a, b).isPresent()) {
                     int id = entity.getId();
                     touched.add(id);
                     Long last = lastHit.get(id);
-                    if (fastEnough && !struck.contains(id) && (last == null || time - last >= REHIT_TICKS || time < last)) {
-                        struck.add(id);
+                    if (gate.enter(id, stroke.speedBefore(previousSweep, now, f), MIN_CUT_SPEED)
+                            && (last == null || time - last >= REHIT_TICKS || time < last)) {
                         lastHit.put(id, time);
                         pending.add(entity);
                     }
@@ -85,7 +86,7 @@ final class BladeHits {
                 }
             }
         }
-        struck.retainAll(touched); // the blade left these: the next touch is a new hit
+        gate.retain(touched); // the blade left these: the next touch is a new hit
     }
 
     static void attackPending() {
@@ -93,8 +94,7 @@ final class BladeHits {
         if (minecraft.player != null && minecraft.gameMode != null && minecraft.screen == null) {
             for (Entity entity : pending) {
                 if (!entity.isAlive() || entity.level() != minecraft.level) continue;
-                minecraft.gameMode.attack(minecraft.player, entity);
-                minecraft.player.swing(InteractionHand.MAIN_HAND);
+                CombatEngine.attack(minecraft, entity);
             }
         }
         pending.clear();

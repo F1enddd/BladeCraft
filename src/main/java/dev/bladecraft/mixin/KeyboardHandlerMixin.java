@@ -1,6 +1,7 @@
 package dev.bladecraft.mixin;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.bladecraft.blade.BladeModeClient;
 import dev.bladecraft.stroke.StrokeClient;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
@@ -10,15 +11,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** G switches the sword stance in game; F3+G stays the vanilla chunk borders. */
+/** R drives Blade Mode. G switches the sword stance in game; F3+G stays the vanilla chunk borders. */
 @Mixin(KeyboardHandler.class)
 abstract class KeyboardHandlerMixin {
     @Inject(method = "keyPress", at = @At("HEAD"))
     private void bladecraft$stanceKey(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (key != GLFW.GLFW_KEY_G || action != GLFW.GLFW_PRESS || window != minecraft.getWindow().getWindow()
+        if (key != GLFW.GLFW_KEY_G && key != GLFW.GLFW_KEY_R || action != GLFW.GLFW_PRESS || window != minecraft.getWindow().getWindow()
                 || minecraft.screen != null || minecraft.getOverlay() != null
                 || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_F3)) return;
-        StrokeClient.toggleTwoHanded();
+        if (key == GLFW.GLFW_KEY_R) BladeModeClient.onKey();
+        else StrokeClient.toggleTwoHanded();
     }
 }

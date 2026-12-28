@@ -66,6 +66,13 @@ public final class ScreenStroke {
         path.addLast(new StrokePoint(width / 2, height / 2, now));
     }
 
+    /** Starts a stroke at a given point; used to swing the sword along a planned Blade Mode segment. */
+    public void pressAt(double x, double y, double now) {
+        press(now);
+        path.clear();
+        path.addLast(new StrokePoint(Math.clamp(x, 0, width), Math.clamp(y, 0, height), now));
+    }
+
     /** Moves the point by deltas in GUI pixels; it stops at the viewport edge and records nothing while pinned. */
     public void move(double dx, double dy, double now) {
         if (!active || dx == 0 && dy == 0) return;
@@ -128,6 +135,23 @@ public final class ScreenStroke {
         StrokePoint previous = null;
         for (StrokePoint point : path) {
             if (previous != null && point.time() > now - SPEED_SECONDS) travelled += point.distanceTo(previous);
+            previous = point;
+        }
+        return travelled / SPEED_SECONDS / height;
+    }
+
+    /**
+     * Speed the point had on reaching a contact found between two frames: everything recorded
+     * up to {@code previousFrame}, plus only the share {@code fraction} of the newer motion
+     * that came before the contact.
+     */
+    public double speedBefore(double previousFrame, double now, double fraction) {
+        double travelled = 0;
+        StrokePoint previous = null;
+        for (StrokePoint point : path) {
+            if (previous != null && point.time() > now - SPEED_SECONDS) {
+                travelled += point.distanceTo(previous) * (point.time() > previousFrame ? fraction : 1);
+            }
             previous = point;
         }
         return travelled / SPEED_SECONDS / height;

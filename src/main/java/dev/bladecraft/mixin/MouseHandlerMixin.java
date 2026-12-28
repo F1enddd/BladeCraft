@@ -29,7 +29,7 @@ abstract class MouseHandlerMixin {
     @Inject(method = "onMove", at = @At("HEAD"))
     private void bladecraft$strokeMove(long window, double x, double y, CallbackInfo ci) {
         if (window != this.minecraft.getWindow().getWindow()) return;
-        if (this.ignoreFirstMove || !StrokeClient.stroke().isActive() || !this.minecraft.isWindowActive()) return;
+        if (this.ignoreFirstMove || !StrokeClient.locksCamera() || !this.minecraft.isWindowActive()) return;
         StrokeClient.onMouseMove(x - this.xpos, y - this.ypos);
     }
 

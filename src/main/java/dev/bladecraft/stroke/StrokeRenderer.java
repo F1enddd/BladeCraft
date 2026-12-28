@@ -1,6 +1,7 @@
 package dev.bladecraft.stroke;
 
 import com.mojang.blaze3d.Blaze3D;
+import dev.bladecraft.blade.BladeModeClient;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
@@ -148,7 +149,7 @@ public final class StrokeRenderer {
                     (tipNdc.y - (1 - head.y() / stroke.height() * 2)) * stroke.height() / 2);
             double gripShift = Math.hypot(grip.x - rest[0], Math.hypot(grip.y - rest[1], grip.z - rest[2]));
             lastBlade = new BladeDebug(grip.x, grip.y, grip.z, tip.x, tip.y, tip.z, gripShift, tipError);
-            BladeHits.sweep(view, grip, tip, stroke);
+            if (!BladeModeClient.active()) BladeHits.sweep(view, grip, tip, stroke);
         }
         Quaternionf swing = basis(axis, normal).mul(basis(restAxis, restNormal).transpose())
                 .getNormalizedRotation(new Quaternionf());
@@ -185,7 +186,7 @@ public final class StrokeRenderer {
     public static void renderTrail(GuiGraphics guiGraphics) {
         ScreenStroke stroke = StrokeClient.stroke();
         var path = stroke.path();
-        if (path.isEmpty()) return;
+        if (path.isEmpty() || BladeModeClient.active()) return;
         var quads = TrailGeometry.ribbon(path, Blaze3D.getTime());
         if (quads.isEmpty()) return;
         var matrix = guiGraphics.pose().last().pose();

@@ -9,7 +9,9 @@
     "ItemInHandRendererMixin",
     "GuiMixin",
     "GameRendererMixin",
-    "KeyboardHandlerMixin"
+    "KeyboardHandlerMixin",
+    "LivingEntityAccessor",
+    "GameRendererInvoker"
   ],
   "injectors": { "defaultRequire": 1 }
 }

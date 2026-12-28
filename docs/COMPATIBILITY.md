@@ -15,4 +15,6 @@
 
 Условия использования Minecraft определяет [EULA](https://www.minecraft.net/eula). Fabric Loader распространяется под [Apache-2.0](https://github.com/FabricMC/fabric-loader/blob/master/LICENSE), Loom под [MIT](https://github.com/FabricMC/fabric-loom/blob/dev/1.20/LICENSE), Gradle под [Apache-2.0](https://github.com/gradle/gradle/blob/master/LICENSE), JUnit под [EPL-2.0](https://github.com/junit-team/junit5/blob/main/LICENSE.md). Условия Java зависят от дистрибутива. Условия mappings выводятся Loom.
 
+Blade Mode требует встроенный сервер (одиночный мир без LAN): клиентский мод не может замедлить чужой сервер. Обычный удар использует ванильный пакет атаки.
+
 Исследовательская группа требует более нового Loader. Её версии, лицензии и ограничения перечислены в [каталоге](MOD_RESEARCH.md). Production не содержит исследовательские моды. NeoForge и Forge потребуют отдельных адаптеров и клиентских проверок.

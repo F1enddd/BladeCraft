@@ -1,0 +1,88 @@
+diff -ruN a/src/main/java/dev/bladecraft/stroke/BladeHits.java b/src/main/java/dev/bladecraft/stroke/BladeHits.java
+--- a/src/main/java/dev/bladecraft/stroke/BladeHits.java	2026-12-27 23:12:15.883867377 +0000
++++ b/src/main/java/dev/bladecraft/stroke/BladeHits.java	2026-12-27 23:12:15.886801067 +0000
+@@ -1,5 +1,6 @@
+ package dev.bladecraft.stroke;
+ 
++import com.mojang.blaze3d.Blaze3D;
+ import com.mojang.blaze3d.systems.RenderSystem;
+ import net.minecraft.client.Camera;
+ import net.minecraft.client.Minecraft;
+@@ -28,6 +29,8 @@
+     private static final int STEPS = 8;
+     /** Ticks before the same mob can be hit again: a full sword cooldown. */
+     private static final int REHIT_TICKS = 13;
++    /** A touch counts as a cut from this mouse speed, in screen heights per second. */
++    private static final double MIN_CUT_SPEED = 1.5;
+     /** Mobs already hit by the contact that is still going on. */
+     private static final Set<Integer> struck = new HashSet<>();
+     private static final Map<Integer, Long> lastHit = new HashMap<>();
+@@ -59,6 +62,7 @@
+         if (stroke.path().size() < 2) return; // pressing alone is not a cut
+ 
+         AABB swept = new AABB(from, to).minmax(new AABB(oldGrip, oldTip)).inflate(.5);
++        boolean fastEnough = stroke.speed(Blaze3D.getTime()) >= MIN_CUT_SPEED;
+         Set<Integer> touched = new HashSet<>();
+         long time = minecraft.level.getGameTime();
+         for (Entity entity : minecraft.level.getEntities(player, swept, e -> e instanceof LivingEntity
+@@ -72,7 +76,7 @@
+                     int id = entity.getId();
+                     touched.add(id);
+                     Long last = lastHit.get(id);
+-                    if (!struck.contains(id) && (last == null || time - last >= REHIT_TICKS || time < last)) {
++                    if (fastEnough && !struck.contains(id) && (last == null || time - last >= REHIT_TICKS || time < last)) {
+                         struck.add(id);
+                         lastHit.put(id, time);
+                         pending.add(entity);
+diff -ruN a/src/main/java/dev/bladecraft/stroke/ScreenStroke.java b/src/main/java/dev/bladecraft/stroke/ScreenStroke.java
+--- a/src/main/java/dev/bladecraft/stroke/ScreenStroke.java	2026-12-27 23:12:15.883759567 +0000
++++ b/src/main/java/dev/bladecraft/stroke/ScreenStroke.java	2026-12-27 23:12:15.886701835 +0000
+@@ -116,6 +116,23 @@
+         return head;
+     }
+ 
++    /** Window over which the cutting speed is measured. */
++    public static final double SPEED_SECONDS = .08;
++
++    /**
++     * How fast the point is moving right now, in screen heights per second, so the value does
++     * not depend on resolution or GUI scale. A resting mouse drops to zero.
++     */
++    public double speed(double now) {
++        double travelled = 0;
++        StrokePoint previous = null;
++        for (StrokePoint point : path) {
++            if (previous != null && point.time() > now - SPEED_SECONDS) travelled += point.distanceTo(previous);
++            previous = point;
++        }
++        return travelled / SPEED_SECONDS / height;
++    }
++
+     /** Drops expired positions, always keeping the live point. Returns true when nothing is left to draw. */
+     public boolean prune(double now) {
+         double oldest = now - TRAIL_SECONDS;
+diff -ruN a/src/test/java/dev/bladecraft/stroke/BladeFollowTest.java b/src/test/java/dev/bladecraft/stroke/BladeFollowTest.java
+--- a/src/test/java/dev/bladecraft/stroke/BladeFollowTest.java	2026-12-27 23:12:15.884042856 +0000
++++ b/src/test/java/dev/bladecraft/stroke/BladeFollowTest.java	2026-12-27 23:12:15.887018592 +0000
+@@ -94,6 +94,21 @@
+         }
+     }
+ 
++    @Test void onlyAFastMovementCountsAsSpeed() {
++        ScreenStroke slow = new ScreenStroke(), fast = new ScreenStroke();
++        for (ScreenStroke stroke : new ScreenStroke[]{slow, fast}) {
++            stroke.viewport(800, 400);
++            stroke.press(0);
++        }
++        for (int i = 1; i <= 30; i++) {
++            slow.move(2, 0, i * .016);
++            fast.move(12, 0, i * .016);
++        }
++        assertTrue(slow.speed(.48) < 1.5);
++        assertTrue(fast.speed(.48) > 1.5);
++        assertEquals(0, fast.speed(1), 1e-9);
++    }
++
+     @Test void turnIsLimitedEvenForAReversal() {
+         double[] result = BladeFollow.rotateTowards(new double[]{1, 0, 0}, new double[]{-1, 0, 0}, .5);
+         assertEquals(Math.cos(.5), result[0], 1e-9);
