@@ -14,7 +14,11 @@
     "GameRendererInvoker",
     "ModelPartMixin",
     "LivingEntityRendererAccessor",
-    "LivingEntityRendererMixin"
+    "LivingEntityRendererMixin",
+    "OptionsMixin",
+    "BladeAttackMixin",
+    "BladeKnockbackMixin",
+    "BladeCritMixin"
   ],
   "injectors": {
     "defaultRequire": 1

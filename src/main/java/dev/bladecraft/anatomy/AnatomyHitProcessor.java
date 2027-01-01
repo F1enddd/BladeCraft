@@ -2,7 +2,6 @@ package dev.bladecraft.anatomy;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
@@ -33,13 +32,6 @@ public final class AnatomyHitProcessor {
         report(entity, String.format(Locale.ROOT, "%s, voxels %d", what, voxels));
         for (Impact impact : fresh) {
             LOGGER.debug("Impact: {}", impact);
-            Vec3d point = impact.point(), normal = impact.normal();
-            // A short confirmation effect, not a wound.
-            for (int i = 0; i < 4; i++) {
-                double spread = (i - 1.5) * 0.035;
-                level.addParticle(ParticleTypes.CRIT, point.x(), point.y(), point.z(),
-                        normal.x() * 0.12 + spread, normal.y() * 0.12 + 0.025, normal.z() * 0.12 - spread);
-            }
         }
     }
 

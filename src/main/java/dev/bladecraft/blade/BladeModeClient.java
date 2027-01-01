@@ -5,6 +5,7 @@ import dev.bladecraft.cut.CutContact;
 import com.mojang.blaze3d.Blaze3D;
 import dev.bladecraft.anatomy.AnatomyRenderCapture;
 import dev.bladecraft.anatomy.Vec3d;
+import dev.bladecraft.combat.BladeAttacks;
 import dev.bladecraft.combat.CombatEngine;
 import dev.bladecraft.combat.ScreenRays;
 import dev.bladecraft.stroke.ScreenStroke;
@@ -273,7 +274,10 @@ public final class BladeModeClient {
                         Mth.lerp(progress, segment.from.y(), segment.to.y()) - stroke.head().y(), now);
             }
             if (progress < 1) return;
-            for (int target : segment.targets) CombatEngine.executePlanned(server, playerId, target);
+            for (int target : segment.targets) {
+                BladeAttacks.flash(target, minecraft.level.getGameTime());
+                CombatEngine.executePlanned(server, playerId, target);
+            }
             if (++index < segments.size()) {
                 swing();
             } else {

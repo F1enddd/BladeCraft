@@ -30,6 +30,7 @@ public final class CombatEngine {
 
     /** A live cut: the ordinary vanilla attack packet, so it also works on servers. */
     public static void attack(Minecraft minecraft, Entity target) {
+        BladeAttacks.announce(minecraft.player.getUUID(), target.getId());
         minecraft.gameMode.attack(minecraft.player, target);
         minecraft.player.swing(InteractionHand.MAIN_HAND);
     }
@@ -37,7 +38,7 @@ public final class CombatEngine {
     /**
      * A planned cut on the integrated server. Planned cuts follow each other faster than the
      * sword cooldown and the target's immunity window, so both are reset; damage,
-     * enchantments, durability and knockback are still the vanilla attack.
+     * enchantments and durability are still the vanilla attack; knockback is removed.
      */
     public static void executePlanned(IntegratedServer server, UUID playerId, int targetId) {
         server.execute(() -> {
@@ -49,6 +50,7 @@ public final class CombatEngine {
             if (target.getBoundingBox().distanceToSqr(player.getEyePosition()) > reach * reach) return;
             target.invulnerableTime = 0;
             ((LivingEntityAccessor) player).bladecraft$setAttackStrengthTicker(100);
+            BladeAttacks.announce(playerId, targetId);
             player.attack(target);
         });
     }

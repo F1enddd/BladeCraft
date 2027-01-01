@@ -223,3 +223,7 @@ Git commit/push: NOT VERIFIED — предоставленный проект п
 ## Этап 4 — IN PROGRESS
 
 Движок рассечения реализован и проверен модульными тестами; сборка с Minecraft и игровые проверки не выполнены. Отчёт: [STAGE4_CUTTING_ENGINE_PROGRESS.md](STAGE4_CUTTING_ENGINE_PROGRESS.md).
+
+## Этап 4.1 — IN PROGRESS
+
+Столкновения клинка, тестовый режим, отбрасывание, эффекты и прицеливание. Сборка с Minecraft и игровые проверки не выполнены. Отчёт: [STAGE4_1_PROGRESS.md](STAGE4_1_PROGRESS.md).

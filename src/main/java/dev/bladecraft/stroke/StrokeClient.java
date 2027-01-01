@@ -2,12 +2,9 @@ package dev.bladecraft.stroke;
 
 import com.mojang.blaze3d.Blaze3D;
 import dev.bladecraft.blade.BladeModeClient;
-import dev.bladecraft.combat.CombatEngine;
-import dev.bladecraft.combat.ScreenRays;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.SwordItem;
-import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -23,10 +20,6 @@ public final class StrokeClient {
     private static boolean pressContextValid;
 
     private static boolean twoHanded;
-    /** Off: any touch of the blade counts, also a slow or resting one. */
-    private static boolean speedCheck = true;
-    /** How far from the eye a block stops the blade. */
-    private static final double BLADE_REACH = 2;
 
     private StrokeClient() {}
 
@@ -39,17 +32,6 @@ public final class StrokeClient {
         twoHanded = !twoHanded;
         minecraft.player.displayClientMessage(
                 Component.literal(twoHanded ? "Хват: две руки" : "Хват: одна рука"), true);
-    }
-
-    static boolean speedCheck() { return speedCheck; }
-
-    /** The B key, for checking what the blade touches without having to swing fast. */
-    public static void toggleSpeedCheck() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null) return;
-        speedCheck = !speedCheck;
-        minecraft.player.displayClientMessage(Component.literal(speedCheck
-                ? "Проверка скорости: включена" : "Проверка скорости: выключена, засчитывается любое касание"), true);
     }
 
     /** True while the mod draws the sword itself. */
@@ -89,20 +71,8 @@ public final class StrokeClient {
             BladeModeClient.onMouseMove(deltaX * scale, deltaY * scale);
             return;
         }
-        StrokePoint head = STROKE.head();
-        double[] end = WallStop.resolve(head.x(), head.y(),
-                Math.clamp(head.x() + deltaX * scale, 0, STROKE.width()),
-                Math.clamp(head.y() + deltaY * scale, 0, STROKE.height()),
-                (x, y) -> wallAt(minecraft, x, y));
-        STROKE.move(end[0] - head.x(), end[1] - head.y(), Blaze3D.getTime());
-    }
-
-    /** True when a solid block is within reach of the blade under this screen point. */
-    private static boolean wallAt(Minecraft minecraft, double x, double y) {
-        if (minecraft.level == null || minecraft.player == null) return false;
-        Vec3 eye = minecraft.gameRenderer.getMainCamera().getPosition();
-        Vec3 end = eye.add(ScreenRays.direction(minecraft, x, y).scale(BLADE_REACH));
-        return CombatEngine.stopAtWall(minecraft.level, minecraft.player, eye, end) != end;
+        // The point follows the mouse; what stops is the blade itself, see BladeCollision.
+        STROKE.move(deltaX * scale, deltaY * scale, Blaze3D.getTime());
     }
 
     /** Per-frame bookkeeping: end stale strokes, track viewport changes, advance fade and aim. */

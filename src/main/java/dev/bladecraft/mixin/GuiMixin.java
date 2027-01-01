@@ -2,6 +2,7 @@ package dev.bladecraft.mixin;
 
 import dev.bladecraft.blade.BladeModeRenderer;
 import dev.bladecraft.stroke.StrokeRenderer;
+import dev.bladecraft.stroke.TestMode;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
@@ -17,5 +18,6 @@ abstract class GuiMixin {
     private void bladecraft$strokeTrail(GuiGraphics guiGraphics, DeltaTracker deltaTracker, CallbackInfo ci) {
         StrokeRenderer.renderTrail(guiGraphics);
         BladeModeRenderer.render(guiGraphics);
+        TestMode.renderIndicator(guiGraphics);
     }
 }

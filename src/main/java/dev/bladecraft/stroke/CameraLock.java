@@ -14,6 +14,8 @@ public final class CameraLock {
     private static final double SWITCH_MARGIN = 1.5;
     private static boolean enabled = true;
     private static Mob target;
+    /** Where on the target the player aims, from the box centre. */
+    private static double[] aim;
     private static double lastTime;
 
     private CameraLock() {}
@@ -23,6 +25,7 @@ public final class CameraLock {
         if (minecraft.player == null) return;
         enabled = !enabled;
         target = null;
+        aim = null;
         minecraft.player.displayClientMessage(
                 Component.literal(enabled ? "Захват цели: включён" : "Захват цели: выключен"), true);
     }
@@ -34,6 +37,7 @@ public final class CameraLock {
         LocalPlayer player = minecraft.player;
         if (!enabled || !cutting || player == null || minecraft.level == null) {
             target = null;
+            aim = null;
             return;
         }
         Mob nearest = null;
@@ -44,9 +48,16 @@ public final class CameraLock {
         if (target == null || target.level() != minecraft.level || !valid(player, target)
                 || nearest != null && player.distanceTo(nearest) + SWITCH_MARGIN < player.distanceTo(target)) {
             target = nearest;
+            aim = null;
         }
         if (target == null) return;
-        Vec3 offset = target.getBoundingBox().getCenter().subtract(player.getEyePosition());
+        var box = target.getBoundingBox();
+        Vec3 eye = player.getEyePosition(), look = player.getViewVector(1);
+        if (aim == null) {
+            aim = LockAim.aimOffset(new double[]{eye.x, eye.y, eye.z}, new double[]{look.x, look.y, look.z},
+                    new double[]{box.minX, box.minY, box.minZ}, new double[]{box.maxX, box.maxY, box.maxZ});
+        }
+        Vec3 offset = box.getCenter().add(aim[0], aim[1], aim[2]).subtract(eye);
         double[] step = LockAim.step(player.getYRot(), player.getXRot(), offset.x, offset.y, offset.z, dt);
         // Entity.turn takes mouse units, 0.15 degrees each.
         player.turn(step[0] / .15, step[1] / .15);

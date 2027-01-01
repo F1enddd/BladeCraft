@@ -19,6 +19,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,7 +45,7 @@ abstract class LivingEntityRendererMixin {
                                            PoseStack poseStack, MultiBufferSource buffer,
                                            int packedLight, CallbackInfo ci) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (entity == null || !entity.isAlive() || entity == minecraft.player) return;
+        if (entity == null || entity.isRemoved() || entity == minecraft.player) return;
         // Before anything reads or draws damage in a new world.
         dev.bladecraft.anatomy.DamageStore.shared().enter(entity.level());
         var camera = minecraft.gameRenderer.getMainCamera().getPosition();
@@ -87,5 +88,15 @@ abstract class LivingEntityRendererMixin {
         AnatomyRenderCapture.shared().targets().find(entity, AnatomyRenderCapture.currentFrame())
                 .ifPresent(geometry -> AnatomyDebugRenderer.render(entity, geometry, buffer,
                         new dev.bladecraft.anatomy.Vec3d(camera.x, camera.y, camera.z)));
+    }
+
+    /** The red overlay of a blade hit ends early; hits from anything else keep the vanilla one. */
+    @Inject(method = "getOverlayCoords", at = @At("HEAD"), cancellable = true)
+    private static void bladecraft$shortFlash(LivingEntity entity, float whiteProgress,
+                                              CallbackInfoReturnable<Integer> cir) {
+        if (entity.deathTime == 0 && dev.bladecraft.combat.BladeAttacks.flashOver(entity.getId(),
+                entity.level().getGameTime(), entity.hurtTime, entity.hurtDuration)) {
+            cir.setReturnValue(OverlayTexture.pack(OverlayTexture.u(whiteProgress), OverlayTexture.v(false)));
+        }
     }
 }

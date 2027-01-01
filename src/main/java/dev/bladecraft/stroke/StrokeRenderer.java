@@ -144,13 +144,20 @@ public final class StrokeRenderer {
                 normal = vector(BladeFollow.showFlat(direction, previousNormal, array(toEye), flatSide));
             }
 
+            // Blade Mode attacks by its own plan; the blade still cuts where it goes through a body.
+            Vector3f wantedGrip = new Vector3f(grip);
+            BladeHits.sweep(view, grip, tip, stroke, !BladeModeClient.active());
+            // Stopped by a surface: the sword keeps its length and points from the hand to the free tip.
+            axis = new Vector3f(tip).sub(grip).normalize();
+            grip = new Vector3f(axis).mul(-length).add(tip);
+            previousDirection = array(axis);
+
             Vector3f tipNdc = clip.transformProject(new Vector3f(tip));
             double tipError = Math.hypot((tipNdc.x - (head.x() / stroke.width() * 2 - 1)) * stroke.width() / 2,
                     (tipNdc.y - (1 - head.y() / stroke.height() * 2)) * stroke.height() / 2);
-            double gripShift = Math.hypot(grip.x - rest[0], Math.hypot(grip.y - rest[1], grip.z - rest[2]));
+            double gripShift = Math.hypot(wantedGrip.x - rest[0],
+                    Math.hypot(wantedGrip.y - rest[1], wantedGrip.z - rest[2]));
             lastBlade = new BladeDebug(grip.x, grip.y, grip.z, tip.x, tip.y, tip.z, gripShift, tipError);
-            // Blade Mode attacks by its own plan; the blade still records where it goes through the body.
-            BladeHits.sweep(view, grip, tip, stroke, !BladeModeClient.active());
         }
         Quaternionf swing = basis(axis, normal).mul(basis(restAxis, restNormal).transpose())
                 .getNormalizedRotation(new Quaternionf());
