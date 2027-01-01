@@ -1,8 +1,10 @@
 package dev.bladecraft.stroke;
 
+import dev.bladecraft.anatomy.Bounds3d;
+import dev.bladecraft.cut.BladeCut;
 import dev.bladecraft.cut.CutEvents;
-import dev.bladecraft.cut.CuttingEngine;
-import dev.bladecraft.cut.Strike;
+import dev.bladecraft.cut.WeaponProfiles;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -17,9 +19,7 @@ import net.minecraft.world.phys.HitResult;
 import dev.bladecraft.anatomy.AnatomyGeometry;
 import dev.bladecraft.anatomy.AnatomyHitProcessor;
 import dev.bladecraft.anatomy.AnatomyRenderCapture;
-import dev.bladecraft.anatomy.AnatomySweepQuery;
 import dev.bladecraft.anatomy.AnatomyTargetRegistry;
-import dev.bladecraft.anatomy.BodyDamage;
 import dev.bladecraft.anatomy.DamageStore;
 import dev.bladecraft.anatomy.PartVoxels;
 import dev.bladecraft.anatomy.Vec3d;
@@ -42,48 +42,29 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Hits mobs whose hitbox the moving blade touches. A hit is the vanilla attack with the held
- * sword, so damage, cooldown, enchantments and knockback stay vanilla. A mob can be hit again
- * in the same stroke once the blade has left it and the sword cooldown has passed. The cooldown
- * limits damage only: body regions are reported for every accepted contact. Contacts are found
- * while drawing and attacked at the start of the next frame.
+ * The Minecraft side of the blade: gathers what is solid around it, lets {@link BladeContacts}
+ * move and cut, and turns the result into vanilla attacks and reports. An attack belongs to the
+ * moment a contact first changes the body; damage, cooldown and enchantments stay vanilla.
  */
 final class BladeHits {
-    /** In-between blade positions per frame, so a fast cut does not jump over a mob. */
-    private static final int STEPS = 8;
     /** Ticks before the same mob can be hit again: a full sword cooldown. */
     private static final int REHIT_TICKS = 13;
-    /** Contacts that are still going on, each judged once on entry. */
-    private static final CutGate gate = new CutGate();
+    private static final BladeContacts contacts = new BladeContacts();
+    /** Mobs the running stroke really reached; Blade Mode damages only these. */
+    private static final Set<Integer> reached = new HashSet<>();
     /** Entries are "REGION|part key": two legs of a spider are two entries of one region. */
     private static final ContactRegions<String> regions = new ContactRegions<>();
     /** Published by the render-side model capture hook; snapshots are world-space and tick-scoped. */
     public static final AnatomyTargetRegistry ANATOMY = AnatomyRenderCapture.shared().targets();
     private static double lastSweep;
     private static final Map<Integer, Long> lastHit = new HashMap<>();
-    /** Energy left of each accepted contact, per mob. */
-    private static final Map<Integer, Strike> strikes = new HashMap<>();
     private static final Set<Entity> pending = new LinkedHashSet<>();
-    /** Accepted by the collision pass and not yet acted on: mob id to entry speed. */
-    private static final Map<Integer, Double> entered = new HashMap<>();
     /** Where the parts of a touched mob were last frame, so the blade rides along with them. */
     private static final Map<String, PartFrame> contactFrames = new HashMap<>();
     private static double press = Double.NaN;
     private static Vec3 lastGrip, lastTip;
 
     private BladeHits() {}
-
-    /** One body part met in this frame: where first, and which voxels are still there to lose. */
-    private static final class PartHit {
-        final AnatomyHitProcessor.Impact impact;
-        /** Null for a surface without a voxel lattice. */
-        final AnatomyGeometry.Part part;
-        final Set<Long> voxels = new LinkedHashSet<>();
-        PartHit(AnatomyHitProcessor.Impact impact, AnatomyGeometry.Part part) {
-            this.impact = impact;
-            this.part = part;
-        }
-    }
 
     /**
      * Takes the wanted blade of this frame in pose space; {@code view} turns pose space into camera
@@ -107,10 +88,9 @@ final class BladeHits {
         Vec3 from = world(camera, view, grip, widen), to = world(camera, view, tip, widen);
         if (press != stroke.pressedAt()) {
             press = stroke.pressedAt();
-            gate.clear();
+            contacts.clear();
+            reached.clear();
             regions.clear();
-            strikes.clear();
-            entered.clear();
             contactFrames.clear();
             lastSweep = stroke.pressedAt();
             lastGrip = from;
@@ -125,31 +105,41 @@ final class BladeHits {
         // Animated limbs reach well outside the entity box, so the candidate search is generous.
         boolean planned = !attacks, testMode = TestMode.on();
         AABB swept = new AABB(from, to).minmax(new AABB(oldGrip, oldTip)).inflate(2);
-        Set<Integer> touched = new HashSet<>();
         long time = minecraft.level.getGameTime();
-        // A confirmed cut goes on through a mob that dies of it; no new contact starts on a dead one.
+        // A running cut goes on through a mob that dies of it; no new contact starts on a dead one.
         List<Entity> near = minecraft.level.getEntities(player, swept, entity -> CombatEngine.isTarget(entity)
-                || entity instanceof LivingEntity && !entity.isRemoved() && gate.isCut(entity.getId()));
+                || entity instanceof LivingEntity && !entity.isRemoved() && contacts.cutting(entity.getId()));
 
         List<BladeCollision.Obstacle> obstacles = new ArrayList<>();
         obstacles.add(wall(minecraft.level, player));
         Vec3 carried = oldTip;
         Map<String, PartFrame> frames = new HashMap<>();
+        Map<Integer, Entity> targets = new HashMap<>();
         for (Entity entity : near) {
-            AnatomyGeometry anatomy = ANATOMY.find(entity, AnatomyRenderCapture.currentFrame()).orElse(null);
-            if (anatomy == null || !player.hasLineOfSight(entity)) continue;
+            if (!player.hasLineOfSight(entity)) continue;
             int id = entity.getId();
-            BodyDamage damage = DamageStore.shared().find(entity.getUUID()).orElse(null);
+            targets.put(id, entity);
+            AnatomyGeometry anatomy = ANATOMY.find(entity, AnatomyRenderCapture.currentFrame()).orElse(null);
+            if (anatomy == null || anatomy.parts().stream().noneMatch(AnatomyGeometry.Part::voxelized)) {
+                // No model to be exact about: the hitbox still stops the blade.
+                AABB box = entity.getBoundingBox();
+                obstacles.add(new BoxObstacle(id, new Bounds3d(new Vec3d(box.minX, box.minY, box.minZ),
+                        new Vec3d(box.maxX, box.maxY, box.maxZ))));
+                continue;
+            }
+            var uuid = entity.getUUID();
             for (AnatomyGeometry.Part part : anatomy.parts()) {
                 if (!part.voxelized()) continue;
-                obstacles.add(new PartObstacle(id, part, damage));
+                obstacles.add(new PartObstacle(id, part, () -> DamageStore.shared().find(uuid).orElse(null),
+                        () -> DamageStore.shared().of(uuid)));
                 String key = id + "|" + part.key();
                 frames.put(key, part.frame());
                 PartFrame before = contactFrames.get(key);
                 // Resting on a moving body: the tip stays on the same spot of it.
-                if (before != null && !gate.isCut(id) && carried == oldTip
+                if (before != null && !contacts.cutting(id) && carried == oldTip
                         && new PartObstacle(id, new AnatomyGeometry.Part(part.region(), part.material(), part.bounds(),
-                        part.surface(), part.key(), before, part.solids(), part.core(), part.coreFraction()), damage)
+                        part.surface(), part.key(), before, part.solids(), part.core(), part.coreFraction()),
+                        DamageStore.shared().find(uuid).orElse(null))
                         .probe(vec(oldGrip), vec(oldTip), vec(oldGrip), vec(oldTip), BladeCollision.SKIN) != null) {
                     Vec3d moved = part.frame().toWorld(before.toLocal(vec(oldTip)));
                     carried = new Vec3(moved.x(), moved.y(), moved.z());
@@ -157,156 +147,65 @@ final class BladeHits {
             }
         }
         oldTip = carried;
-        BladeCollision.Result moved = BladeCollision.resolve(vec(oldGrip), vec(oldTip), vec(from), vec(to),
-                obstacles, (obstacle, share) -> {
-            int id = obstacle.owner();
-            if (id < 0) return false; // blocks are never cut
-            if (gate.isInside(id)) return gate.isCut(id);
-            double speed = stroke.speedBefore(previousSweep, now, share);
-            if (speed < SpeedRule.MIN_MOVING_SPEED) return false; // no verdict while it does not move
-            if (!gate.enter(id, speed, SpeedRule.minSpeed(testMode, planned))) return false;
-            entered.put(id, speed);
-            return true;
-        });
-        from = new Vec3(moved.grip().x(), moved.grip().y(), moved.grip().z());
-        to = new Vec3(moved.tip().x(), moved.tip().y(), moved.tip().z());
+        var input = new BladeContacts.Input(share -> stroke.speedBefore(previousSweep, now, share), testMode, planned,
+                WeaponProfiles.of(BuiltInRegistries.ITEM.getKey(player.getMainHandItem().getItem()).toString(),
+                        player.getAttributeValue(Attributes.ATTACK_DAMAGE)), now - previousSweep);
+        BladeContacts.Frame frame = contacts.frame(vec(oldGrip), vec(oldTip), vec(from), vec(to), obstacles, input);
+        Vec3d travel = frame.tip().subtract(vec(oldTip));
+        from = new Vec3(frame.grip().x(), frame.grip().y(), frame.grip().z());
+        to = new Vec3(frame.tip().x(), frame.tip().y(), frame.tip().z());
         lastGrip = from;
         lastTip = to;
         local(camera, view, from, widen, grip);
         local(camera, view, to, widen, tip);
         contactFrames.clear();
-        frames.forEach((key, frame) -> {
-            if (moved.touched().contains(Integer.parseInt(key.substring(0, key.indexOf('|'))))) {
-                contactFrames.put(key, frame);
+        frames.forEach((key, partFrame) -> {
+            if (frame.touched().contains(Integer.parseInt(key.substring(0, key.indexOf('|'))))) {
+                contactFrames.put(key, partFrame);
             }
         });
-        touched.addAll(moved.touched());
 
-        for (Entity entity : near) {
-            if (!player.hasLineOfSight(entity)) continue;
-            AABB box = entity.getBoundingBox();
-            AnatomyGeometry anatomy = ANATOMY.find(entity, AnatomyRenderCapture.currentFrame()).orElse(null);
-            int id = entity.getId();
-            BodyDamage damage = anatomy == null ? null : DamageStore.shared().find(entity.getUUID()).orElse(null);
-            // Voxels taken by an earlier contact are cavities; those of the running one still count.
-            int running = damage != null && gate.isInside(id) && !entered.containsKey(id) ? damage.contact() : BodyDamage.NEW_CONTACT;
-            // Every step is looked at: the blade may reach the arm in one and the torso in a later one.
-            Map<String, PartHit> parts = new LinkedHashMap<>();
-            double fraction = Double.NaN;
-            for (int step = 0; step < STEPS; step++) {
-                double f0 = step / (double) STEPS;
-                double f1 = (step + 1) / (double) STEPS;
-                Vec3 oldA = oldGrip.lerp(from, f0), oldB = oldTip.lerp(to, f0);
-                Vec3 newA = oldGrip.lerp(from, f1), newB = oldTip.lerp(to, f1);
-                newB = CombatEngine.stopAtWall(minecraft.level, player, newA, newB);
-                boolean contact;
-                if (anatomy != null) {
-                    // The entity AABB remains broad-phase only. The captured model must confirm the contact.
-                    boolean moving = oldA.distanceToSqr(newA) > 1.0e-12 || oldB.distanceToSqr(newB) > 1.0e-12;
-                    contact = moving && touch(anatomy, damage, running, parts,
-                            vec(oldA), vec(oldB), vec(newA), vec(newB));
-                } else {
-                    // Until the render capture hook is available for this entity, preserve vanilla-era behavior.
-                    contact = box.contains(newA) || box.clip(newA, newB).isPresent();
-                }
-                if (contact && Double.isNaN(fraction)) fraction = f0 + (f1 - f0) * 0.5;
-                if (contact && anatomy == null) break;
-            }
-            if (Double.isNaN(fraction)) continue;
-            touched.add(id);
+        frame.hits().forEach((id, hit) -> {
+            Entity entity = targets.get(id);
+            reached.add(id);
             Long last = lastHit.get(id);
-            double speed = stroke.speedBefore(previousSweep, now, fraction);
-            // Model mobs are mostly judged by the collision pass; box-only ones are judged here.
-            Double accepted = entered.remove(id);
-            if (accepted != null) speed = accepted;
-            if (accepted != null || gate.enter(id, speed, SpeedRule.minSpeed(testMode, planned))) {
-                if (anatomy != null) {
-                    damage = DamageStore.shared().of(entity.getUUID());
-                    damage.beginContact();
-                    strikes.put(id, Strike.of(player.getAttributeValue(Attributes.ATTACK_DAMAGE),
-                            SpeedRule.strikeSpeed(speed, testMode, planned)));
-                }
-                if (attacks && (last == null || time - last >= REHIT_TICKS || time < last)) {
-                    lastHit.put(id, time);
-                    pending.add(entity);
-                    if (anatomy == null) AnatomyHitProcessor.onHitboxFallback(entity);
-                }
+            if (hit.started() && attacks && (last == null || time - last >= REHIT_TICKS || time < last)) {
+                lastHit.put(id, time);
+                pending.add(entity);
+                if (hit.box()) AnatomyHitProcessor.onHitboxFallback(entity);
             }
-            if (anatomy != null && gate.isCut(id)) {
-                // The running contact was accepted earlier, so its damage record already exists.
-                BodyDamage cut = DamageStore.shared().of(entity.getUUID());
-                Map<String, PartHit> byLabel = new LinkedHashMap<>();
-                var movement = new CuttingEngine.Sweep(vec(oldGrip), vec(oldTip), vec(from), vec(to),
-                        now - previousSweep);
-                Strike strike = strikes.get(id);
-                parts.forEach((key, hit) -> {
-                    byLabel.put(hit.impact.region() + "|" + key, hit);
-                    if (hit.part == null || strike == null) return;
-                    var result = CuttingEngine.apply(cut, hit.part, hit.voxels, movement, strike);
-                    for (var fragment : result.fragments()) {
-                        CutEvents.severed(entity.getUUID(), fragment);
-                        AnatomyHitProcessor.onSevered(entity, fragment.region(), fragment.mass());
-                    }
-                });
-                var fresh = regions.add(id, now, byLabel.keySet());
-                if (!fresh.isEmpty()) {
-                    AnatomyHitProcessor.onConfirmedContacts(entity,
-                            fresh.stream().map(label -> byLabel.get(label).impact).toList(),
-                            describe(regions.all(id)), cut.size(), minecraft.level);
-                }
-            }
-        }
-        gate.retain(touched); // the blade left these: the next touch is a new hit
-        entered.keySet().retainAll(touched);
-        strikes.keySet().retainAll(touched);
+            report(entity, hit.parts(), travel, now, minecraft);
+        });
     }
 
-    /**
-     * Adds what one step of the blade meets. Model parts are cut by volume in their own voxel
-     * lattice; surfaces without a part frame are only tested for contact.
-     */
-    private static boolean touch(AnatomyGeometry anatomy, BodyDamage damage, int running, Map<String, PartHit> found,
-                                 Vec3d oldA, Vec3d oldB, Vec3d newA, Vec3d newB) {
-        boolean any = false;
-        List<AnatomyGeometry.Part> surfaces = new ArrayList<>();
-        for (AnatomyGeometry.Part part : anatomy.parts()) {
-            if (!part.voxelized()) {
-                surfaces.add(part);
-                continue;
-            }
-            Set<Long> voxels = PartVoxels.swept(part, oldA, oldB, newA, newB);
-            if (damage != null) voxels.removeIf(voxel -> !damage.intact(part.key(), voxel, running));
-            if (voxels.isEmpty()) continue;
-            any = true;
-            found.computeIfAbsent(part.key(), key -> new PartHit(
-                    impact(part, voxels.iterator().next(), oldA, oldB, newA, newB), part)).voxels.addAll(voxels);
-        }
-        if (!surfaces.isEmpty()) {
-            for (var hit : AnatomySweepQuery.queryRegions(new AnatomyGeometry(surfaces), oldA, oldB, newA, newB, 1,
-                    AnatomySweepQuery.lanesFor(newA, newB), false).values()) {
-                var contact = hit.contact();
-                var part = contact.part();
-                any = true;
-                found.computeIfAbsent("surface:" + part.region(), key -> new PartHit(new AnatomyHitProcessor.Impact(
-                        contact.point(), contact.normal(), contact.direction(), part.region(), part.material(), ""), null));
-            }
-        }
-        return any;
-    }
+    /** True once if the blade reached the mob since the stroke began or since the last call. */
+    static boolean takeReached(int id) { return reached.remove(id); }
 
-    /** The surface point where the blade met this part, or the voxel itself if it started inside. */
-    private static AnatomyHitProcessor.Impact impact(AnatomyGeometry.Part part, long voxel, Vec3d oldA, Vec3d oldB,
-                                                     Vec3d newA, Vec3d newB) {
-        Vec3d local = PartVoxels.center(voxel);
-        var surface = AnatomySweepQuery.queryRegions(new AnatomyGeometry(List.of(part)), oldA, oldB, newA, newB, 1,
-                AnatomySweepQuery.lanesFor(newA, newB), false).values().stream().findFirst();
-        Vec3d movement = newB.subtract(oldB).add(newA.subtract(oldA));
-        // The blade at rest at one end has no movement, and one stopped by a wall at the grip has no length either.
-        Vec3d along = movement.lengthSquared() > 1.0e-18 ? movement : newB.subtract(newA);
-        Vec3d direction = along.lengthSquared() > 1.0e-18 ? along.normalized() : new Vec3d(0, -1, 0);
-        Vec3d point = surface.map(hit -> hit.contact().point()).orElseGet(() -> part.frame().toWorld(local));
-        Vec3d normal = surface.map(hit -> hit.contact().normal()).orElseGet(() -> direction.scale(-1));
-        return new AnatomyHitProcessor.Impact(point, normal, direction, part.region(), part.materialAt(local), part.key());
+    private static void report(Entity entity, List<BladeCut.PartResult> results, Vec3d travel, double now,
+                               Minecraft minecraft) {
+        if (results.isEmpty()) return;
+        Map<String, AnatomyHitProcessor.Impact> impacts = new LinkedHashMap<>();
+        Vec3d direction = travel.lengthSquared() > 1.0e-18 ? travel.normalized() : new Vec3d(0, -1, 0);
+        for (BladeCut.PartResult result : results) {
+            var part = result.part();
+            if (!result.removed().isEmpty()) {
+                Vec3d local = PartVoxels.center(result.removed().getLong(0));
+                impacts.put(part.region() + "|" + part.key(), new AnatomyHitProcessor.Impact(
+                        part.frame().toWorld(local), direction.scale(-1), direction, part.region(),
+                        part.materialAt(local), part.key()));
+                CutEvents.wounded(entity.getUUID(), part.key(), result.removed());
+            }
+            for (var fragment : result.fragments()) {
+                CutEvents.severed(entity.getUUID(), fragment);
+                AnatomyHitProcessor.onSevered(entity, fragment.region(), fragment.mass());
+            }
+        }
+        var fresh = regions.add(entity.getId(), now, impacts.keySet());
+        if (!fresh.isEmpty()) {
+            AnatomyHitProcessor.onConfirmedContacts(entity, fresh.stream().map(impacts::get).toList(),
+                    describe(regions.all(entity.getId())),
+                    DamageStore.shared().of(entity.getUUID()).size(), minecraft.level);
+        }
     }
 
     /** "RIGHT_ARM + TORSO [right_arm, body]" from "REGION|part key" labels. */

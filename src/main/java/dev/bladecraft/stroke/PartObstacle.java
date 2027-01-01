@@ -6,15 +6,29 @@ import dev.bladecraft.anatomy.Bounds3d;
 import dev.bladecraft.anatomy.PartVoxels;
 import dev.bladecraft.anatomy.Vec3d;
 
+import java.util.function.Supplier;
+
 /** One posed model part as something solid: its cuboids, minus what has already been cut out. */
-record PartObstacle(int owner, AnatomyGeometry.Part part, BodyDamage damage) implements BladeCollision.Obstacle {
+record PartObstacle(int owner, AnatomyGeometry.Part part, Supplier<BodyDamage> existing,
+                    Supplier<BodyDamage> create) implements BladeCollision.Obstacle {
+    PartObstacle(int owner, AnatomyGeometry.Part part, BodyDamage damage) {
+        this(owner, part, () -> damage, () -> damage);
+    }
+
+    @Override
+    public boolean within(Vec3d grip, Vec3d tip, double skin) {
+        var frame = part.frame();
+        Vec3d a = frame.toLocal(grip), b = frame.toLocal(tip);
+        for (Bounds3d solid : part.solids()) if (meet(solid, a, b, skin, null) >= 0) return true;
+        return false;
+    }
 
     @Override
     public Vec3d probe(Vec3d grip, Vec3d tip, Vec3d fromGrip, Vec3d fromTip, double skin) {
         var frame = part.frame();
         Vec3d a = frame.toLocal(grip), b = frame.toLocal(tip);
         for (Bounds3d solid : part.solids()) {
-            double s = meet(solid, a, b, skin);
+            double s = meet(solid, a, b, skin, existing.get());
             if (s < 0) continue;
             Vec3d outside = frame.toLocal(fromGrip.add(fromTip.subtract(fromGrip).scale(s)));
             Vec3d local = faceNormal(solid, outside);
@@ -25,7 +39,7 @@ record PartObstacle(int owner, AnatomyGeometry.Part part, BodyDamage damage) imp
     }
 
     /** Where along a-b (0..1) the segment first meets material of this cuboid, or -1. */
-    private double meet(Bounds3d solid, Vec3d a, Vec3d b, double skin) {
+    private double meet(Bounds3d solid, Vec3d a, Vec3d b, double skin, BodyDamage damage) {
         double[] o = {a.x(), a.y(), a.z()};
         double[] d = {b.x() - a.x(), b.y() - a.y(), b.z() - a.z()};
         double[] lo = {solid.min().x(), solid.min().y(), solid.min().z()};

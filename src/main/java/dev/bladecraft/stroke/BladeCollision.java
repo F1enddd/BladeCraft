@@ -6,12 +6,11 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.function.BiPredicate;
 
 /**
  * Moves the blade from its last pose towards the wanted one without letting it enter anything
- * solid: it stops on the surface and slides along it. Knows nothing about damage; the caller
- * only says which obstacles the current contact is allowed to cut into.
+ * solid: it stops on the surface and slides along it. Where the current contact may cut, each step
+ * is first cut by the {@link Cutter} and taken only if that really cleared the way.
  *
  * <p>Pure math: world coordinates, no Minecraft types.
  */
@@ -29,27 +28,51 @@ final class BladeCollision {
 
         /**
          * @param skin margin added around the surface, negative to shrink it
-         * @return the outward surface normal where the blade segment meets this obstacle, seen from
-         *         the pose {@code fromGrip-fromTip}, or null when they are apart
+         * @return the outward surface normal where the blade segment meets remaining material, seen
+         *         from the pose {@code fromGrip-fromTip}, or null when they are apart
          */
         Vec3d probe(Vec3d grip, Vec3d tip, Vec3d fromGrip, Vec3d fromTip, double skin);
+
+        /** Whether the segment is at the body at all, cavities included. */
+        default boolean within(Vec3d grip, Vec3d tip, double skin) {
+            return probe(grip, tip, grip, tip, skin) != null;
+        }
+    }
+
+    /** Decides what the blade may cut, and cuts it. */
+    interface Cutter {
+        /**
+         * @param share    share of the movement already made
+         * @param entering the blade is about to enter material; only then may a contact be judged
+         */
+        boolean accepts(Obstacle obstacle, double share, boolean entering);
+
+        /** Cuts the way from one pose to the next; true only if nothing of the obstacle is left in it. */
+        boolean clear(Obstacle obstacle, Vec3d grip, Vec3d tip, Vec3d nextGrip, Vec3d nextTip);
     }
 
     record Result(Vec3d grip, Vec3d tip, Set<Integer> touched, boolean blocked) {}
 
     private BladeCollision() {}
 
-    /**
-     * @param mayEnter asked with the obstacle and the share of the movement already made; true lets
-     *                 the blade cut into it
-     */
     static Result resolve(Vec3d oldGrip, Vec3d oldTip, Vec3d grip, Vec3d tip, List<? extends Obstacle> obstacles,
-                          BiPredicate<Obstacle, Double> mayEnter) {
+                          Cutter cutter) {
         Set<Integer> touched = new HashSet<>();
-        // A blade that already is inside something is never trapped there: it may leave freely.
+        // A body that moved into the blade pushes its tip back towards the hand. Only what holds the
+        // hand itself cannot do that, and is left to be walked out of.
         List<Obstacle> inside = new ArrayList<>();
         for (Obstacle obstacle : obstacles) {
-            if (penetrates(obstacle, oldGrip, oldTip, oldGrip, oldTip)) inside.add(obstacle);
+            if (!penetrates(obstacle, oldGrip, oldTip, oldGrip, oldTip)) continue;
+            touched.add(obstacle.owner());
+            double free = 0, hit = 1;
+            for (int i = 0; i < 16; i++) {
+                double middle = (free + hit) / 2;
+                Vec3d end = oldGrip.add(oldTip.subtract(oldGrip).scale(middle));
+                if (penetrates(obstacle, oldGrip, end, oldGrip, end)) hit = middle;
+                else free = middle;
+            }
+            if (free > .01) oldTip = oldGrip.add(oldTip.subtract(oldGrip).scale(free));
+            else inside.add(obstacle);
         }
         double longest = Math.max(grip.subtract(oldGrip).length(), tip.subtract(oldTip).length());
         int steps = Math.clamp((int) Math.ceil(longest / STEP), 1, MAX_STEPS);
@@ -69,7 +92,14 @@ final class BladeCollision {
                 for (Obstacle obstacle : obstacles) {
                     if (inside.contains(obstacle)) continue;
                     Vec3d found = obstacle.probe(ng, nt, g, t, -1.0e-4);
-                    if (found == null || mayEnter.test(obstacle, i / (double) steps)) continue;
+                    boolean at = found != null || obstacle.within(ng, nt, 0);
+                    if (at && cutter.accepts(obstacle, i / (double) steps, found != null)) {
+                        if (cutter.clear(obstacle, g, t, ng, nt)) continue;
+                        // Material is left in the way: back off along its surface.
+                        if (found == null) found = obstacle.probe(ng, nt, g, t, SKIN);
+                        if (found == null) found = g.add(t).subtract(ng.add(nt)).normalized();
+                    }
+                    if (found == null) continue;
                     hit = obstacle;
                     normal = found;
                     break;
@@ -89,7 +119,7 @@ final class BladeCollision {
             inside.removeIf(obstacle -> !penetrates(obstacle, nowGrip, nowTip, nowGrip, nowTip));
         }
         for (Obstacle obstacle : obstacles) {
-            if (obstacle.probe(g, t, g, t, SKIN) != null) touched.add(obstacle.owner());
+            if (obstacle.within(g, t, SKIN)) touched.add(obstacle.owner());
         }
         return new Result(g, t, touched, blocked);
     }

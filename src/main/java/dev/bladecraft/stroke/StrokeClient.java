@@ -34,6 +34,9 @@ public final class StrokeClient {
                 Component.literal(twoHanded ? "Хват: две руки" : "Хват: одна рука"), true);
     }
 
+    /** Whether the running Blade Mode segment really reached the mob; true once. */
+    public static boolean takeReached(int entityId) { return BladeHits.takeReached(entityId); }
+
     /** True while the mod draws the sword itself. */
     public static boolean drawsBlade() {
         Minecraft minecraft = Minecraft.getInstance();

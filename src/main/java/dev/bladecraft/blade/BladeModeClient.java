@@ -73,6 +73,7 @@ public final class BladeModeClient {
     private static SlashShape.Point cursor;
     private static int drag, committed, index;
     private static double progress, lastTime, recoveryEnd;
+    private static boolean arrived;
     private static double enteredAt, executedAt = Double.NEGATIVE_INFINITY;
 
     private BladeModeClient() {}
@@ -243,6 +244,7 @@ public final class BladeModeClient {
         Segment segment = segments.get(index);
         double now = Blaze3D.getTime();
         progress = 0;
+        arrived = false;
         lastTime = now;
         StrokeClient.stroke().release(now);
         StrokeClient.stroke().pressAt(segment.from.x(), segment.from.y(), now);
@@ -274,7 +276,14 @@ public final class BladeModeClient {
                         Mth.lerp(progress, segment.from.y(), segment.to.y()) - stroke.head().y(), now);
             }
             if (progress < 1) return;
+            // The blade is drawn after this update: let the end of the segment be cut first.
+            if (!arrived) {
+                arrived = true;
+                return;
+            }
             for (int target : segment.targets) {
+                // Health is taken only where the blade really got.
+                if (!StrokeClient.takeReached(target)) continue;
                 BladeAttacks.flash(target, minecraft.level.getGameTime());
                 CombatEngine.executePlanned(server, playerId, target);
             }

@@ -30,10 +30,20 @@ class BladeCollisionTest {
     private static Vec3d grip(double x, double y) { return new Vec3d(x, y, .5); }
     private static Vec3d tip(double x, double y) { return new Vec3d(x, y, -.5); }
 
+    private static BladeCollision.Cutter allow(boolean all) {
+        return new BladeCollision.Cutter() {
+            @Override public boolean accepts(BladeCollision.Obstacle o, double share, boolean entering) { return all; }
+
+            @Override public boolean clear(BladeCollision.Obstacle o, Vec3d g, Vec3d t, Vec3d ng, Vec3d nt) {
+                return all;
+            }
+        };
+    }
+
     private static BladeCollision.Result swing(PartObstacle obstacle, double fromX, double toX, double toY,
                                                boolean mayEnter) {
         return BladeCollision.resolve(grip(fromX, .4), tip(fromX, .4), grip(toX, toY), tip(toX, toY),
-                List.of(obstacle), (o, share) -> mayEnter);
+                List.of(obstacle), allow(mayEnter));
     }
 
     @Test
@@ -70,7 +80,7 @@ class BladeCollisionTest {
         var next = first;
         for (int frame = 0; frame < 20; frame++) {
             next = BladeCollision.resolve(next.grip(), next.tip(), grip(.6, .4), tip(.6, .4),
-                    List.of(obstacle), (o, share) -> false);
+                    List.of(obstacle), allow(false));
             assertEquals(first.tip().x(), next.tip().x(), 1e-9);
             assertTrue(next.touched().contains(1), "contact is kept");
         }
@@ -79,10 +89,13 @@ class BladeCollisionTest {
     @Test
     void aBladeThatStartsInsideCanLeaveButNotReturn() {
         var obstacle = new PartObstacle(1, limb(.125), null);
-        var out = swing(obstacle, 0, .6, .4, false);
+        // The tip is pushed out to the surface first and rounds the corner, so it arrives a frame later.
+        var first = swing(obstacle, 0, .6, .4, false);
+        var out = BladeCollision.resolve(first.grip(), first.tip(), grip(.6, .4), tip(.6, .4),
+                List.of(obstacle), allow(false));
         assertEquals(.6, out.tip().x(), 1e-9);
         var back = BladeCollision.resolve(out.grip(), out.tip(), grip(-.6, .4), tip(-.6, .4),
-                List.of(obstacle), (o, share) -> false);
+                List.of(obstacle), allow(false));
         assertTrue(back.tip().x() >= .125 - 1e-3);
     }
 
@@ -105,7 +118,7 @@ class BladeCollisionTest {
         var part = new AnatomyGeometry.Part(AnatomyRegion.TORSO, AnatomyMaterial.FLESH, box, List.of(), "body",
                 PartFrame.of(new Matrix4f(), ZERO), List.of(box), null, 0);
         var result = BladeCollision.resolve(grip(-.5, .06), tip(-.5, .06), grip(.5, .06), tip(.5, .06),
-                List.of(new PartObstacle(2, part, null)), (o, share) -> false);
+                List.of(new PartObstacle(2, part, null)), allow(false));
         assertTrue(result.blocked());
         assertTrue(result.tip().x() < -.09);
     }

@@ -23,8 +23,6 @@ import java.util.List;
  * already deep enough, and whatever lost its connection to the body comes off as a fragment.
  */
 public final class CuttingEngine {
-    /** Share of a cross-section the blade has to sweep itself before the rest gives way. */
-    static final double SEVER_DEPTH = .6;
     /** Smaller pieces are crumbs: removed without a fragment. */
     static final int MIN_FRAGMENT = 8;
     /** A blade moving closer to its own axis than this (sine of the angle) stabs, it does not slice. */
@@ -56,7 +54,9 @@ public final class CuttingEngine {
         int removed = carve(damage, part, grid, swept, motion, strike);
 
         boolean planeCut = false;
-        Vec3d normal = tipB.subtract(gripB).cross(motion);
+        // Area vector of the whole swept quad: right also when the blade pivots rather than translates.
+        Vec3d normal = tipA.subtract(gripA).cross(tipB.subtract(gripA))
+                .add(tipB.subtract(gripA).cross(gripB.subtract(gripA)));
         double scale = tipB.subtract(gripB).length() * motion.length();
         if (scale > 1.0e-12 && normal.length() / scale >= MIN_SLICE) {
             int finished = finishPlane(damage, part, grid, normal.normalized(), strike);
@@ -79,7 +79,7 @@ public final class CuttingEngine {
         order.sort(Comparator.comparingDouble(voxel -> PartVoxels.center(voxel).dot(motion)));
         int removed = 0;
         for (long voxel : order) {
-            double cost = MaterialPhysics.hardness(part.materialAt(PartVoxels.center(voxel)));
+            double cost = strike.cost(part.materialAt(PartVoxels.center(voxel)));
             if (!strike.spend(cost)) break;
             if (damage.take(part.key(), voxel)) removed++;
         }
@@ -90,7 +90,7 @@ public final class CuttingEngine {
      * Cuts through what is left of the cross-section when this contact has already swept most of it.
      * Only material connected to the wound within the plane is touched.
      */
-    private static int finishPlane(BodyDamage damage, AnatomyGeometry.Part part, PartGrid grid, Vec3d n,
+    static int finishPlane(BodyDamage damage, AnatomyGeometry.Part part, PartGrid grid, Vec3d n,
                                    Strike strike) {
         LongList taken = damage.takenNow(part.key());
         if (taken.isEmpty()) return 0;
@@ -124,10 +124,10 @@ public final class CuttingEngine {
                 seen.set(next);
                 queue.add(next);
                 rest.add(voxel);
-                cost += MaterialPhysics.hardness(part.materialAt(center));
+                cost += strike.cost(part.materialAt(center));
             }
         }
-        if (rest.isEmpty() || done < SEVER_DEPTH * (done + rest.size()) || !strike.spend(cost)) return 0;
+        if (rest.isEmpty() || done < strike.weapon().severDepth() * (done + rest.size()) || !strike.spend(cost)) return 0;
         int removed = 0;
         for (long voxel : rest) if (damage.take(part.key(), voxel)) removed++;
         return removed;
@@ -137,7 +137,7 @@ public final class CuttingEngine {
      * Detaches what no longer hangs on. Of each piece the undamaged part consisted of, the remainder
      * nearest the part's pivot stays: the pivot is where the part joins the body.
      */
-    private static List<Fragment> separate(BodyDamage damage, AnatomyGeometry.Part part, PartGrid grid, Sweep sweep) {
+    static List<Fragment> separate(BodyDamage damage, AnatomyGeometry.Part part, PartGrid grid, Sweep sweep) {
         LongSet gone = damage.voxels(part.key());
         BitSet present = (BitSet) grid.solid.clone();
         for (long voxel : gone) {
