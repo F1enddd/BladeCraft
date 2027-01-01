@@ -1,5 +1,9 @@
 package dev.bladecraft.anatomy;
 
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongCollection;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
@@ -22,7 +26,8 @@ public final class BodyDamage {
     public static final int NEW_CONTACT = -1;
 
     private final Map<String, Long2IntOpenHashMap> parts = new LinkedHashMap<>();
-    private int contact, total;
+    private static final int DETACHED = -2;
+    private int contact, total, revision;
 
     public int beginContact() { return ++contact; }
 
@@ -45,10 +50,46 @@ public final class BodyDamage {
             if (stored.putIfAbsent(voxel, contact) == 0) {
                 added++;
                 total++;
+                revision++;
             }
         }
         return added;
     }
+
+    /** Takes one voxel in the current contact; false if it was already gone or the budget is full. */
+    public boolean take(String part, long voxel) {
+        if (total >= MAX_VOXELS) return false;
+        if (parts.computeIfAbsent(part, key -> new Long2IntOpenHashMap()).putIfAbsent(voxel, contact) != 0) return false;
+        total++;
+        revision++;
+        return true;
+    }
+
+    /**
+     * Marks voxels that left the body with a fragment: unlike a cavity of the running contact, the
+     * blade can never meet them again. Not limited by {@link #MAX_VOXELS}: a half-detached piece
+     * would stay drawn.
+     */
+    public void detach(String part, LongCollection voxels) {
+        Long2IntOpenHashMap stored = parts.computeIfAbsent(part, key -> new Long2IntOpenHashMap());
+        for (LongIterator i = voxels.iterator(); i.hasNext(); ) {
+            if (stored.put(i.nextLong(), DETACHED) == 0) total++;
+        }
+        revision++;
+    }
+
+    /** Voxels of one part taken by the running contact. */
+    public LongList takenNow(String part) {
+        LongList found = new LongArrayList();
+        Long2IntOpenHashMap stored = parts.get(part);
+        if (stored != null) for (var entry : stored.long2IntEntrySet()) {
+            if (entry.getIntValue() == contact) found.add(entry.getLongKey());
+        }
+        return found;
+    }
+
+    /** Changes whenever voxels leave the body: drawn meshes are rebuilt from it. */
+    public int revision() { return revision; }
 
     public LongSet voxels(String part) {
         Long2IntOpenHashMap stored = parts.get(part);

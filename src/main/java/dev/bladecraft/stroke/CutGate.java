@@ -9,14 +9,29 @@ import java.util.Set;
  */
 final class CutGate {
     private final Set<Integer> inside = new HashSet<>();
+    private final Set<Integer> cut = new HashSet<>();
 
     /** True only on the entering frame of a contact that arrived fast enough. */
     boolean enter(int id, double speedBeforeEntry, double minSpeed) {
-        return inside.add(id) && speedBeforeEntry >= minSpeed;
+        boolean entered = inside.add(id) && speedBeforeEntry >= minSpeed;
+        if (entered) cut.add(id);
+        return entered;
     }
 
-    /** Contacts missing from {@code touched} are over: the next touch is judged anew. */
-    void retain(Set<Integer> touched) { inside.retainAll(touched); }
+    /** True while the blade is still in the mob, whether or not the contact was accepted. */
+    boolean isInside(int id) { return inside.contains(id); }
 
-    void clear() { inside.clear(); }
+    /** True while a contact that was accepted on entry goes on. */
+    boolean isCut(int id) { return cut.contains(id); }
+
+    /** Contacts missing from {@code touched} are over: the next touch is judged anew. */
+    void retain(Set<Integer> touched) {
+        inside.retainAll(touched);
+        cut.retainAll(touched);
+    }
+
+    void clear() {
+        inside.clear();
+        cut.clear();
+    }
 }

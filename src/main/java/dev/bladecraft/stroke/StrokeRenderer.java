@@ -149,7 +149,8 @@ public final class StrokeRenderer {
                     (tipNdc.y - (1 - head.y() / stroke.height() * 2)) * stroke.height() / 2);
             double gripShift = Math.hypot(grip.x - rest[0], Math.hypot(grip.y - rest[1], grip.z - rest[2]));
             lastBlade = new BladeDebug(grip.x, grip.y, grip.z, tip.x, tip.y, tip.z, gripShift, tipError);
-            if (!BladeModeClient.active()) BladeHits.sweep(view, grip, tip, stroke);
+            // Blade Mode attacks by its own plan; the blade still records where it goes through the body.
+            BladeHits.sweep(view, grip, tip, stroke, !BladeModeClient.active());
         }
         Quaternionf swing = basis(axis, normal).mul(basis(restAxis, restNormal).transpose())
                 .getNormalizedRotation(new Quaternionf());

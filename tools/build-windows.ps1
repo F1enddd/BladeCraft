@@ -4,10 +4,12 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $drive = $null
 try {
     if ($root -match '[^\x00-\x7F]') {
-        foreach ($letter in 'B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z') {
-            if (!(Test-Path "${letter}:\\")) {
-                & subst "${letter}:" $root
-                if ($LASTEXITCODE -ne 0) { throw 'Cannot map temporary build drive' }
+        $used = [System.IO.Directory]::GetLogicalDrives()
+        foreach ($letter in 'B','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z') {
+            if ($used -contains "${letter}:\") { continue }
+            & subst "${letter}:" $root
+            # A letter can be taken without being listed: then try the next one.
+            if ($LASTEXITCODE -eq 0) {
                 $drive = "${letter}:"
                 break
             }
@@ -19,6 +21,9 @@ try {
     }
     try {
         if (!$GradleArguments) { $GradleArguments = @('clean', 'build', 'test') }
+        # Gradle writes warnings to stderr. When a caller redirects it, 'Stop' would abort the build.
+        $ErrorActionPreference = 'Continue'
+        Write-Host "Gradle runs in $((Get-Location).Path)"
         & .\gradlew.bat @GradleArguments
         $result = $LASTEXITCODE
     } finally { Pop-Location }

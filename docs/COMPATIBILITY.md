@@ -18,3 +18,24 @@
 Blade Mode требует встроенный сервер (одиночный мир без LAN): клиентский мод не может замедлить чужой сервер. Обычный удар использует ванильный пакет атаки.
 
 Исследовательская группа требует более нового Loader. Её версии, лицензии и ограничения перечислены в [каталоге](MOD_RESEARCH.md). Production не содержит исследовательские моды. NeoForge и Forge потребуют отдельных адаптеров и клиентских проверок.
+
+
+## Этап 3 — voxel geometry
+
+- Cubic surface voxelizer: pure Java geometry, no additional runtime dependency.
+- Voxel cells are axis-aligned cubes in the posed anatomy snapshot coordinate space; each cell stores anatomy region and material.
+- Minecraft runtime integration and rendering of voxel cells: NOT VERIFIED.
+
+- Adaptive cubic surface voxelization: pure Java geometry, no additional runtime dependency; focus bounds must use the same coordinate space as the anatomy snapshot.
+
+
+### Renderer capture integration status
+The source now includes a `LivingEntityRenderer` injection before `EntityModel.renderToBuffer`. This is intended for Minecraft 1.21.1 named mappings, but remains unverified until Gradle compilation and a real client launch confirm the exact invocation descriptor and model root accessor.
+
+## Этап 3
+
+Захват анатомии подмешивается в `ModelPart` и `LivingEntityRenderer`. Моды, заменяющие отрисовку `ModelPart` (Sodium и подобные), не проверены.
+
+## Этап 3: хуки модели
+
+Повреждения по частям используют `ModelPart.compile` и `LivingEntityRenderer.render`. Мод, заменяющий отрисовку `ModelPart` (например, рендереры семейства Sodium), может обойти `compile`: тогда останется контакт по поверхности без накопления повреждений. Не проверялось.

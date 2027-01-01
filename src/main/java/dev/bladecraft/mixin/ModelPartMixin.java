@@ -1,5 +1,6 @@
 package dev.bladecraft.mixin;
 
+import dev.bladecraft.cut.CutRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.bladecraft.anatomy.ModelSurfaceRecorder;
@@ -45,9 +46,10 @@ abstract class ModelPartMixin implements NamedModelPart {
     }
 
     /** Here the pose is the part's own, after translateAndRotate. */
-    @Inject(method = "compile", at = @At("HEAD"))
+    @Inject(method = "compile", at = @At("HEAD"), cancellable = true)
     private void bladecraft$partPose(PoseStack.Pose pose, VertexConsumer consumer, int light, int overlay, int color,
                                      CallbackInfo ci) {
         if (consumer instanceof ModelSurfaceRecorder recorder) recorder.partPose(pose, cubes);
+        else if (CutRenderer.draw(cubes, pose, consumer, light, overlay, color)) ci.cancel();
     }
 }

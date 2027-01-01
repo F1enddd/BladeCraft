@@ -23,6 +23,8 @@ public final class StrokeClient {
     private static boolean pressContextValid;
 
     private static boolean twoHanded;
+    /** Off: any touch of the blade counts, also a slow or resting one. */
+    private static boolean speedCheck = true;
     /** How far from the eye a block stops the blade. */
     private static final double BLADE_REACH = 2;
 
@@ -37,6 +39,17 @@ public final class StrokeClient {
         twoHanded = !twoHanded;
         minecraft.player.displayClientMessage(
                 Component.literal(twoHanded ? "Хват: две руки" : "Хват: одна рука"), true);
+    }
+
+    static boolean speedCheck() { return speedCheck; }
+
+    /** The B key, for checking what the blade touches without having to swing fast. */
+    public static void toggleSpeedCheck() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null) return;
+        speedCheck = !speedCheck;
+        minecraft.player.displayClientMessage(Component.literal(speedCheck
+                ? "Проверка скорости: включена" : "Проверка скорости: выключена, засчитывается любое касание"), true);
     }
 
     /** True while the mod draws the sword itself. */

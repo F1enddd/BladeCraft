@@ -1,6 +1,10 @@
 package dev.bladecraft.blade;
 
+import dev.bladecraft.anatomy.DamageStore;
+import dev.bladecraft.cut.CutContact;
 import com.mojang.blaze3d.Blaze3D;
+import dev.bladecraft.anatomy.AnatomyRenderCapture;
+import dev.bladecraft.anatomy.Vec3d;
 import dev.bladecraft.combat.CombatEngine;
 import dev.bladecraft.combat.ScreenRays;
 import dev.bladecraft.stroke.ScreenStroke;
@@ -176,12 +180,21 @@ public final class BladeModeClient {
                     Mth.lerp(f, from.y(), to.y())).scale(reach));
             end = CombatEngine.stopAtWall(minecraft.level, player, eye, end);
             for (Entity entity : near) {
-                if (!result.contains(entity.getId()) && entity.getBoundingBox().clip(eye, end).isPresent()) {
+                if (!result.contains(entity.getId()) && touches(entity, eye, end)) {
                     result.add(entity.getId());
                 }
             }
         }
         return result;
+    }
+
+    /** The drawn model decides; the entity box only for mobs whose model was not captured. */
+    private static boolean touches(Entity entity, Vec3 from, Vec3 to) {
+        var anatomy = AnatomyRenderCapture.shared().targets()
+                .find(entity, AnatomyRenderCapture.currentFrame()).orElse(null);
+        if (anatomy == null) return entity.getBoundingBox().clip(from, to).isPresent();
+        return CutContact.touches(anatomy, DamageStore.shared().find(entity.getUUID()).orElse(null),
+                new Vec3d(from.x, from.y, from.z), new Vec3d(to.x, to.y, to.z));
     }
 
     /** Colours the preview from the real weapon, enchantments and armour, on the server thread. */

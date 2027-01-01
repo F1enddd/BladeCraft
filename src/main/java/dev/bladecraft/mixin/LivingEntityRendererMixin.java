@@ -67,11 +67,22 @@ abstract class LivingEntityRendererMixin {
         }
     }
 
+    /** The whole render, dying mobs and layers that redraw the model included, sees this mob's wounds. */
+    @Inject(method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At("HEAD"))
+    private void bladecraft$beginDamage(LivingEntity entity, float entityYaw, float partialTick,
+                                        PoseStack poseStack, MultiBufferSource buffer,
+                                        int packedLight, CallbackInfo ci) {
+        dev.bladecraft.anatomy.DamageStore.shared().enter(entity.level());
+        dev.bladecraft.cut.CutRenderer.begin(entity);
+    }
+
     @Inject(method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
             at = @At("TAIL"))
     private void bladecraft$drawDamage(LivingEntity entity, float entityYaw, float partialTick,
                                        PoseStack poseStack, MultiBufferSource buffer,
                                        int packedLight, CallbackInfo ci) {
+        dev.bladecraft.cut.CutRenderer.end();
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         AnatomyRenderCapture.shared().targets().find(entity, AnatomyRenderCapture.currentFrame())
                 .ifPresent(geometry -> AnatomyDebugRenderer.render(entity, geometry, buffer,

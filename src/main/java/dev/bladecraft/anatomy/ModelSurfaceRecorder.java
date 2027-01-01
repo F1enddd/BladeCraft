@@ -1,5 +1,6 @@
 package dev.bladecraft.anatomy;
 
+import dev.bladecraft.cut.CutRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.geom.ModelPart;
@@ -33,6 +34,7 @@ public final class ModelSurfaceRecorder implements VertexConsumer {
         final List<Triangle3d> triangles = new ArrayList<>();
         PartFrame pose;
         List<Bounds3d> solids = List.of();
+        List<ModelPart.Cube> cubes;
 
         Frame(String key, AnatomyRegion region, AnatomyMaterial material) {
             this.key = key;
@@ -79,6 +81,7 @@ public final class ModelSurfaceRecorder implements VertexConsumer {
             if (bounds.min != null) solids.add(new Bounds3d(bounds.min, bounds.max));
         }
         frame.solids = solids;
+        frame.cubes = cubes;
     }
 
     public void endPart() {
@@ -100,8 +103,10 @@ public final class ModelSurfaceRecorder implements VertexConsumer {
             Bounds3d next = triangle.bounds();
             bounds = new Bounds3d(Vec3d.min(bounds.min(), next.min()), Vec3d.max(bounds.max(), next.max()));
         }
-        parts.add(new AnatomyGeometry.Part(frame.region, frame.material, bounds, frame.triangles,
-                frame.key, frame.pose, frame.solids, profile.core(), profile.coreFraction()));
+        var part = new AnatomyGeometry.Part(frame.region, frame.material, bounds, frame.triangles,
+                frame.key, frame.pose, frame.solids, profile.core(), profile.coreFraction());
+        parts.add(part);
+        if (frame.cubes != null) CutRenderer.register(frame.cubes, part);
     }
 
     @Override

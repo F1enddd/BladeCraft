@@ -43,6 +43,10 @@ public final class AnatomyHitProcessor {
         }
     }
 
+    public static void onSevered(Entity entity, AnatomyRegion region, double mass) {
+        report(entity, String.format(Locale.ROOT, "SEVERED %s, %.1f kg", region, mass));
+    }
+
     /** The hit came from the entity box because no model surface was captured this frame. */
     public static void onHitboxFallback(Entity entity) {
         report(entity, "HITBOX (no model surface)");
